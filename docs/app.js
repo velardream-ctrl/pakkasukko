@@ -70,17 +70,17 @@ async function activate(){
       area.textContent='Свободные интервалы пока недоступны для просмотра.';
       return;
     }
-    const dates=[...new Set(slots.map(s=>s.start_at.slice(0,10)))].sort();
+    const availableDates=()=>[...new Set(slots.map(s=>s.start_at.slice(0,10)))].sort();
     const dateLabel=d=>new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));
-    if(!dates.length){
-      $('#bookingMode').textContent=pageText(model,'noDates');
-      area.textContent='Открытые интервалы появятся здесь после добавления расписания.';
-      return;
+    function updateDates(){
+      const previous=select.value,dates=availableDates();
+      select.replaceChildren(...dates.map(d=>new Option(dateLabel(d),d)));
+      select.disabled=!dates.length;
+      if(dates.includes(previous))select.value=previous;
     }
-    select.disabled=false;
-    select.replaceChildren(...dates.map(d=>new Option(dateLabel(d),d)));
+    updateDates();
 
-    let submissionKey='',previousSelection='';
+    let submissionKey='',previousSelection='',submitting=false,refreshing=false;
     const chosen=new Map(),addressInputs=new Map(),originalAddress=form.elements.address;
     const addressLabel=originalAddress.closest('label'),addressList=document.createElement('div');
     originalAddress.addEventListener('input',()=>fare.addressChanged());
@@ -107,7 +107,7 @@ async function activate(){
       submit.textContent=selectable?pageText(model,'chooseTime'):'Приём заявок пока закрыт';
       const matching=slots.filter(s=>s.start_at.startsWith(select.value)&&slotMinutes(s)>=fare.durationMinutes());
       const allowed=new Set(matching.map(s=>s.id));for(const id of chosen.keys())if(!allowed.has(id)){chosen.delete(id);addressInputs.delete(id);}
-      if(!matching.length)area.textContent='На выбранную продолжительность свободных интервалов нет. Выберите другой день или продолжительность.';
+      if(!matching.length)area.textContent=slots.length?'На выбранную продолжительность свободных интервалов нет. Выберите другой день или продолжительность.':'Свободных интервалов сейчас нет. Расписание обновляется автоматически.';
       for(const slot of matching){
         const element=document.createElement(selectable?'button':'span');
         element.className=selectable?'slot':'slot slot-readonly';
@@ -128,20 +128,41 @@ async function activate(){
     }
     fare.onSelectionChange(()=>fill(true));
     select.addEventListener('change',()=>fill(false));fill();
+    async function refreshSlots(){
+      if(refreshing||submitting||document.visibilityState==='hidden')return;
+      refreshing=true;
+      try{
+        const r=await fetch('/api/slots',{cache:'no-store'});
+        if(!r.ok)return;
+        const data=await r.json();if(submitting||!Array.isArray(data.slots))return;
+        const next=data.slots.filter(s=>s.status==='open');
+        if(JSON.stringify(next)===JSON.stringify(slots))return;
+        const oldDate=select.value,previousChosen=[...chosen.keys()];
+        slots=next;updateDates();fill(oldDate===select.value);
+        if(previousChosen.some(id=>!chosen.has(id))){
+          $('#bookingMessage').textContent='Выбранное время больше недоступно. Пожалуйста, выберите другой интервал.';
+        }
+      }catch(e){console.warn('Calendar refresh unavailable',e.message);}
+      finally{refreshing=false;}
+    }
+    setInterval(refreshSlots,5000);
+    window.addEventListener('focus',refreshSlots);
+    window.addEventListener('pageshow',refreshSlots);
+    document.addEventListener('visibilitychange',refreshSlots);
     $('#bookingMode').textContent=selectable?pageText(model,'pending'):
       'Свободные даты уже видны. Отправка заявок пока закрыта — можно ознакомиться с расписанием.';
     if(!selectable)return;
     const privacyNote=document.querySelector('#booking .booking-copy .privacy-note');
     if(privacyNote)privacyNote.hidden=true;
     const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.async=true;script.onload=()=>{window.turnstile?.render('#captcha',{sitekey:config.turnstileSiteKey,callback:(token)=>{form.dataset.captcha=token;},'expired-callback':()=>{form.dataset.captcha='';}});};document.head.append(script);
-    form.addEventListener('submit',async e=>{e.preventDefault();const out=$('#bookingMessage');out.textContent='';if(!form.reportValidity())return;
+    form.addEventListener('submit',async e=>{e.preventDefault();if(submitting)return;const out=$('#bookingMessage');out.textContent='';if(!form.reportValidity())return;
       if(!form.dataset.captcha){out.textContent='Заявка ещё не отправлена. '+pageText(model,'captcha');out.scrollIntoView({block:'center'});return;}
       const pricing=fare.payload();if(!form.reportValidity())return;
       const fd=new FormData(form);const payload={...Object.fromEntries(fd.entries()),...pricing};payload.visits=[...chosen.values()].sort((a,b)=>a.start_at.localeCompare(b.start_at)).map(s=>({slotId:s.id,address:addressInputs.get(s.id)||''}));delete payload.consent;
       const signature=JSON.stringify(payload);
       if(signature!==previousSelection){submissionKey=crypto.randomUUID();previousSelection=signature;}
-      payload.submissionKey=submissionKey;payload.turnstileToken=form.dataset.captcha;submit.disabled=true;submit.textContent=pageText(model,'sending');
-      try{const r=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const res=await r.json();if(!r.ok){if(res.fares){Object.assign(config,{fares:res.fares,services:res.services});fare.update();redraw();updatePaymentNotice();}throw Error(res.error||pageText(model,'error'));}previousSelection='';const advances=(res.receipts||[]).filter(v=>v.paymentUrl);const bookedIds=new Set(payload.visits.map(v=>v.slotId));slots=slots.filter(s=>!bookedIds.has(s.id));out.textContent=(advances.length?'Время временно зарезервировано. Оплатите счета по ссылкам ниже.':pageText(model,'success'))+' '+res.summary;for(const visit of res.receipts||[]){const link=document.createElement('a');link.href=visit.paymentUrl||'./trip.html#'+visit.id;link.textContent=(visit.paymentUrl?'Оплатить предоплату за визит ':'Расчёт по визиту ')+visit.time.replace('T',' ');out.append(document.createElement('br'),link);}showBookingReceipt(res,form.elements.service.selectedOptions[0]?.textContent||'Поздравление Деда Мороза',payload.city);form.reset();$('#slotId').value='';$('#dateSelect').dispatchEvent(new Event('change'));window.turnstile?.reset();form.dataset.captcha='';}catch(err){out.textContent='Заявка не отправлена: '+err.message;out.scrollIntoView({block:'center'});window.turnstile?.reset();form.dataset.captcha='';submit.disabled=false;submit.textContent=pageText(model,'retry');}
+      payload.submissionKey=submissionKey;payload.turnstileToken=form.dataset.captcha;submitting=true;submit.disabled=true;submit.textContent=pageText(model,'sending');
+      try{const r=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const res=await r.json();if(!r.ok){if(res.fares){Object.assign(config,{fares:res.fares,services:res.services});fare.update();redraw();updatePaymentNotice();}throw Error(res.error||pageText(model,'error'));}previousSelection='';const advances=(res.receipts||[]).filter(v=>v.paymentUrl);const bookedIds=new Set(payload.visits.map(v=>v.slotId));slots=slots.filter(s=>!bookedIds.has(s.id));out.textContent=(advances.length?'Время временно зарезервировано. Оплатите счета по ссылкам ниже.':pageText(model,'success'))+' '+res.summary;for(const visit of res.receipts||[]){const link=document.createElement('a');link.href=visit.paymentUrl||'./trip.html#'+visit.id;link.textContent=(visit.paymentUrl?'Оплатить предоплату за визит ':'Расчёт по визиту ')+visit.time.replace('T',' ');out.append(document.createElement('br'),link);}try{showBookingReceipt(res,form.elements.service.selectedOptions[0]?.textContent||'Поздравление Деда Мороза',payload.city);}catch(e){alert('Заявка принята! Ожидайте согласования. Подробности указаны под формой.');}form.reset();$('#slotId').value='';updateDates();$('#dateSelect').dispatchEvent(new Event('change'));window.turnstile?.reset();form.dataset.captcha='';}catch(err){out.textContent='Не удалось подтвердить отправку заявки: '+err.message;out.scrollIntoView({block:'center'});window.turnstile?.reset();form.dataset.captcha='';submit.disabled=!chosen.size;submit.textContent=pageText(model,'retry');}finally{submitting=false;void refreshSlots();}
     });
   }catch(error){console.warn('Pakkasukko API not ready',error.message);}
 }

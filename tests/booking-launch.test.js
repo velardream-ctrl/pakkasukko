@@ -453,6 +453,8 @@ test('pending booking hides slot immediately; cancelling frees it; private progr
  assert.equal(updated.guest_count,5);assert.equal(updated.guest_names,'Anna');assert.equal(updated.program_notes,'Song');
  assert.equal(updated.start_at,slot.start_at);assert.equal(updated.end_at,slot.end_at);
  assert.equal((await request('admin/bookings/program',{id:'event-one',guestCount:-1,guestNames:'',programNotes:''})).status,400);
+ assert.equal((await request('admin/bookings/status',{id:'event-one',status:'confirmed'})).status,200);
+ assert.equal((await publicSlots())[0].status,'reserved');
  assert.equal((await request('admin/bookings/status',{id:'event-one',status:'cancelled'})).status,200);
  assert.equal((await publicSlots())[0].status,'open');
  assert.equal((await request('admin/bookings/delete',{id:'event-one'})).status,200);
