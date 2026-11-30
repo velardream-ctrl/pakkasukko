@@ -25,3 +25,12 @@ FROM_EMAIL = ""
 [[r2_buckets]]
 binding = "MEDIA"
 bucket_name = "pakkasukko-preview-media"
+
+# Hibernating WebSocket hub for live calendar invalidations.
+[[durable_objects.bindings]]
+name = "CALENDAR_LIVE"
+class_name = "CalendarLive"
+
+[[migrations]]
+tag = "calendar-live-v1"
+new_sqlite_classes = ["CalendarLive"]

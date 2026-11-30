@@ -1,3 +1,5 @@
+import {CalendarLive,calendarMutation,connectCalendar,notifyCalendar} from './calendar-live.js';
+export {CalendarLive};
 import {availableGiftCode,giftAdmin} from './gift-codes.js';
 import {discountVisit} from '../docs/gift-codes.js';
 import {distanceSettings,saveDistanceSettings,lookupDistance} from './city-distance.js';
@@ -417,7 +419,12 @@ export default {async fetch(req,env,ctx){
     if(!['GET','POST'].includes(req.method))return fail('Метод не разрешён.',405);
     const origin=req.headers.get('Origin');
     if(req.method==='POST'&&origin!==url.origin&&url.pathname!=='/api/stripe/webhook')return fail('Недопустимый источник запроса.',403);
-    return await api(req,env,ctx,url);
+    if(url.pathname==='/api/calendar/live'&&req.method==='GET')return connectCalendar(req,env);
+    const response=await api(req,env,ctx,url);
+    if(req.method==='POST'&&response.status>=200&&response.status<400&&calendarMutation(url.pathname)){
+      await notifyCalendar(env);
+    }
+    return response;
   }
   const response=await env.ASSETS.fetch(req),h=new Headers(response.headers);
   h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','strict-origin-when-cross-origin');h.set('X-Frame-Options','DENY');h.set('X-Robots-Tag','noindex,nofollow');

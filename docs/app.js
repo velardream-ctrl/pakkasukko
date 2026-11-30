@@ -80,7 +80,7 @@ async function activate(){
     }
     updateDates();
 
-    let submissionKey='',previousSelection='',submitting=false,refreshing=false;
+    let submissionKey='',previousSelection='',submitting=false,refreshing=false,refreshAgain=false;
     const chosen=new Map(),addressInputs=new Map(),originalAddress=form.elements.address;
     const addressLabel=originalAddress.closest('label'),addressList=document.createElement('div');
     originalAddress.addEventListener('input',()=>fare.addressChanged());
@@ -129,7 +129,9 @@ async function activate(){
     fare.onSelectionChange(()=>fill(true));
     select.addEventListener('change',()=>fill(false));fill();
     async function refreshSlots(){
-      if(refreshing||submitting||document.visibilityState==='hidden')return;
+      if(document.visibilityState==='hidden')return;
+      if(refreshing||submitting){refreshAgain=true;return;}
+      refreshAgain=false;
       refreshing=true;
       try{
         const r=await fetch('/api/slots',{cache:'no-store'});
@@ -143,12 +145,25 @@ async function activate(){
           $('#bookingMessage').textContent='Выбранное время больше недоступно. Пожалуйста, выберите другой интервал.';
         }
       }catch(e){console.warn('Calendar refresh unavailable',e.message);}
-      finally{refreshing=false;}
+      finally{refreshing=false;if(refreshAgain&&!submitting)void refreshSlots();}
     }
+    let liveSocket=null,retryTimer=null,retryDelay=1000;
+    function connectLive(){
+      if(typeof WebSocket!=='function'||document.visibilityState==='hidden'||liveSocket)return;
+      try{
+        const endpoint=new URL('/api/calendar/live',location.href);endpoint.protocol=location.protocol==='https:'?'wss:':'ws:';
+        const socket=new WebSocket(endpoint);liveSocket=socket;
+        socket.onopen=()=>{retryDelay=1000;void refreshSlots();};
+        socket.onmessage=event=>{if(event.data==='calendar-changed')void refreshSlots();};
+        socket.onerror=()=>{try{socket.close();}catch{}};
+        socket.onclose=()=>{if(liveSocket===socket)liveSocket=null;clearTimeout(retryTimer);retryTimer=setTimeout(connectLive,retryDelay);retryDelay=Math.min(retryDelay*2,30000);};
+      }catch{clearTimeout(retryTimer);retryTimer=setTimeout(connectLive,retryDelay);retryDelay=Math.min(retryDelay*2,30000);}
+    }
+    connectLive();
     setInterval(refreshSlots,5000);
     window.addEventListener('focus',refreshSlots);
     window.addEventListener('pageshow',refreshSlots);
-    document.addEventListener('visibilitychange',refreshSlots);
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='hidden'){connectLive();void refreshSlots();}});
     $('#bookingMode').textContent=selectable?pageText(model,'pending'):
       'Свободные даты уже видны. Отправка заявок пока закрыта — можно ознакомиться с расписанием.';
     if(!selectable)return;

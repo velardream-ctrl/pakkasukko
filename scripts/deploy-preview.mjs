@@ -57,6 +57,8 @@ try{
  const health=await (await fetch(url+'/api/health',{cache:'no-store'})).json();
  if(health.databaseReady!==true||typeof health.bookingsEnabled!=='boolean')throw Error('Public configuration check failed');
  if(mediaEnabled&&health.mediaReady!==true)throw Error('R2 binding MEDIA missing from deployed Pakkasukko Worker');
+ const liveResponse=await fetch(url+'/api/calendar/live',{cache:'no-store'});
+ if(liveResponse.status!==426)throw Error('Live calendar endpoint not ready: '+liveResponse.status);
  const slotsResponse=await fetch(url+'/api/slots',{cache:'no-store'});
  if(!slotsResponse.ok||!Array.isArray((await slotsResponse.json()).slots))throw Error('Public calendar read API not ready');
  const publicResponse=await fetch(url+'/api/public-config',{cache:'no-store'});
