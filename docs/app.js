@@ -3,7 +3,7 @@ import {mountFares} from './fare-form.js?v=74';
 import {holidayInfo,bookingPaymentMode,defaultFare} from './fares.js?v=71';
 import {fitTagline} from './tagline.js';
 import {applyGiftWorkshop,pageText,initial,bindPage,renderPage,deviceFor} from './site.js?v=76';
-import {showBookingReceipt} from './booking-receipt.js?v=1';
+import {showBookingReceipt} from './booking-receipt.js?v=2';
 import {mountSpatialPhoto} from './spatial-gallery.js?v=8';
 const $=(s)=>document.querySelector(s);
 fitTagline(document);

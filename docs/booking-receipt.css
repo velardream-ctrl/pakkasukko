@@ -1,6 +1,58 @@
-.booking-receipt{box-sizing:border-box;width:min(92vw,32rem);max-height:85vh;overflow:auto;padding:1.5rem;border:1px solid #d5b66c;border-radius:20px;background:#fffaf0;color:#142a39;box-shadow:0 20px 70px #0007;text-align:center;z-index:10000}
-.booking-receipt::backdrop{background:#071521b8}
-.booking-receipt .receipt-check{display:grid;place-items:center;margin:0 auto 1rem;border-radius:50%;width:3.2rem;height:3.2rem;background:#e1f3e7;color:#23613b;font-size:2rem;font-weight:bold}
-.booking-receipt h2,.booking-receipt h3,.booking-receipt p{color:inherit;margin:.5rem 0;overflow-wrap:anywhere}
-.booking-receipt .receipt-visit{border:1px solid #e4d7b5;border-radius:12px;padding:.8rem;margin:.75rem 0;text-align:left}
-.booking-receipt .btn{display:block;width:100%;box-sizing:border-box;margin:.75rem 0 0;text-align:center}
+/* Festive order receipt, independent of the page theme and actual booking logic. */
+.booking-receipt{
+ box-sizing:border-box;position:fixed;inset:0;margin:auto;width:calc(100% - 24px);max-width:760px;
+ max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;
+ padding:22px 26px 18px;border:2px solid #e8c87b;border-radius:26px;
+ background:
+ radial-gradient(circle at 8% 10%,#ffe8a044 0,transparent 22%),
+ radial-gradient(circle at 90% 15%,#7ba7e940 0,transparent 32%),
+ radial-gradient(circle at 88% 73%,#eac58c33 0,transparent 28%),
+ linear-gradient(155deg,#102b53,#081a37 49%,#25466b 100%);
+ color:#fff9e9;box-shadow:0 0 0 4px #a77a3333,0 24px 90px #000b;text-align:center;z-index:10000;
+ font:15px/1.5 system-ui,sans-serif;scrollbar-color:#d5b66c #142b48;
+}
+.booking-receipt::backdrop{background:#071521bd}
+.booking-receipt *{box-sizing:border-box}
+.booking-receipt p,.booking-receipt h2,.booking-receipt h3,.booking-receipt h4{margin:0;overflow-wrap:anywhere}
+.booking-receipt .receipt-close{position:absolute;right:9px;top:8px;width:40px;height:40px;border:1px solid #f3d9a080;border-radius:50%;background:#10233b;color:#fff4d6;font:26px/1 system-ui,sans-serif;cursor:pointer;z-index:2}
+.booking-receipt .receipt-stars{color:#f7d888;letter-spacing:2px;font-size:18px;margin:0 38px 9px;text-shadow:0 0 10px #ffd36d}
+.booking-receipt .receipt-title{margin:0 auto 13px;width:fit-content;max-width:100%;padding:11px 22px 13px;border:1px solid #f8d188;border-radius:12px;background:linear-gradient(180deg,#c83236,#8c131e 70%,#64121d);color:#fff3c9;box-shadow:0 3px 14px #0007,inset 0 1px 5px #ffe0a75c;font:700 clamp(25px,4.7vw,43px)/1.12 Georgia,serif;text-shadow:0 2px 3px #4e0a16}
+.booking-receipt .receipt-intro{max-width:530px;margin:0 auto 18px;font-size:16px;color:#fff9e9}
+.booking-receipt .receipt-layout{display:grid;grid-template-columns:minmax(0, .68fr) minmax(0,1.32fr);align-items:stretch;gap:12px}
+.booking-receipt .receipt-portrait{position:relative;min-width:0;min-height:240px;overflow:hidden;border:1px solid #e8c87b70;border-radius:18px;background:#1a3352}
+.booking-receipt .receipt-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 33%;display:block}
+.booking-receipt .receipt-portrait::after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#07172cbf,transparent 40%);pointer-events:none}
+.booking-receipt .receipt-gifts{position:absolute;z-index:1;bottom:6px;left:8px;font-size:42px;filter:drop-shadow(0 3px 5px #0007)}
+.booking-receipt .receipt-content{min-width:0;padding:16px;background:linear-gradient(135deg,#fff9ec,#f7e7ce);border:1px solid #ffe7b8;border-radius:18px;color:#292b34;box-shadow:0 5px 24px #0004}
+.booking-receipt .receipt-order-heading{font:700 29px/1.2 Georgia,serif;color:#8b1924;margin:0 0 8px}
+.booking-receipt .receipt-visit{text-align:left;min-width:0}
+.booking-receipt .receipt-visit+.receipt-visit{border-top:2px solid #c69b58;margin-top:12px;padding-top:12px}
+.booking-receipt .receipt-visit h4{color:#8b1924;font-size:14px}
+.booking-receipt dl{margin:0}
+.booking-receipt .receipt-row{display:grid;grid-template-columns:24px minmax(0,.64fr) minmax(0,1fr);align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid #b68b5640;min-width:0}
+.booking-receipt .receipt-symbol{color:#9e252d;font-size:19px;text-align:center}
+.booking-receipt dt{font-weight:700;color:#69302c;overflow-wrap:anywhere}
+.booking-receipt dd{margin:0;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.booking-receipt .receipt-status{border-radius:11px;padding:5px 8px;background:#f6d79a;color:#66320e;font-size:13px;font-weight:700}
+.booking-receipt .receipt-summary{color:#584b40;font-size:12px;margin:10px 0 0;white-space:pre-line}
+.booking-receipt .receipt-payment{display:block;text-align:center;color:#fff9e9;background:#244e42;border:1px solid #326253;border-radius:12px;padding:10px;margin-top:10px;font-weight:700;text-decoration:underline}
+.booking-receipt .receipt-info{margin:16px auto 10px;max-width:600px;color:#fff9e9;font-size:14px}
+.booking-receipt .receipt-done{display:block;margin:12px auto;width:100%;max-width:360px;min-height:48px;padding:10px 15px;cursor:pointer;border:2px solid #f1ce7b;border-radius:14px;color:#fff4d1;background:linear-gradient(#c83236,#8b1720);font:700 24px/1.25 Georgia,serif;box-shadow:0 4px 14px #0007,inset 0 0 10px #ffc55b33}
+.booking-receipt button:focus-visible,.booking-receipt a:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.booking-receipt .receipt-payment:focus-visible{outline-color:#1d4437}
+.booking-receipt .receipt-signoff{font:italic 16px/1.4 Georgia,serif;color:#f6d99b}
+@media(max-width:560px){
+ .booking-receipt{padding:14px 12px 12px;border-radius:19px;font-size:13px}
+ .booking-receipt .receipt-title{padding:10px 11px;font-size:27px}
+ .booking-receipt .receipt-intro{font-size:14px;margin-bottom:12px}
+ .booking-receipt .receipt-layout{display:block}
+ .booking-receipt .receipt-portrait{height:105px;min-height:0;margin-bottom:10px}
+ .booking-receipt .receipt-portrait img{object-position:center 25%}
+ .booking-receipt .receipt-gifts{font-size:30px}
+ .booking-receipt .receipt-content{padding:10px}
+ .booking-receipt .receipt-order-heading{font-size:24px}
+ .booking-receipt .receipt-row{grid-template-columns:19px minmax(0,.66fr) minmax(0,1fr);gap:4px;padding:7px 0}
+ .booking-receipt .receipt-info{font-size:13px;margin-top:12px}
+ .booking-receipt .receipt-done{font-size:22px}
+}
+@media(prefers-reduced-motion:no-preference){.booking-receipt[open]{animation:receipt-appear .24s ease-out}@keyframes receipt-appear{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}}
