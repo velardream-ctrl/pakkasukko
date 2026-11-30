@@ -1,0 +1,6 @@
+.booking-receipt{box-sizing:border-box;width:min(92vw,32rem);max-height:85vh;overflow:auto;padding:1.5rem;border:1px solid #d5b66c;border-radius:20px;background:#fffaf0;color:#142a39;box-shadow:0 20px 70px #0007;text-align:center;z-index:10000}
+.booking-receipt::backdrop{background:#071521b8}
+.booking-receipt .receipt-check{display:grid;place-items:center;margin:0 auto 1rem;border-radius:50%;width:3.2rem;height:3.2rem;background:#e1f3e7;color:#23613b;font-size:2rem;font-weight:bold}
+.booking-receipt h2,.booking-receipt h3,.booking-receipt p{color:inherit;margin:.5rem 0;overflow-wrap:anywhere}
+.booking-receipt .receipt-visit{border:1px solid #e4d7b5;border-radius:12px;padding:.8rem;margin:.75rem 0;text-align:left}
+.booking-receipt .btn{display:block;width:100%;box-sizing:border-box;margin:.75rem 0 0;text-align:center}

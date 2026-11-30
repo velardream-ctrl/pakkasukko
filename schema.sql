@@ -39,6 +39,13 @@ CREATE TABLE IF NOT EXISTS booking_details (
  booking_id TEXT PRIMARY KEY REFERENCES bookings(id), price TEXT NOT NULL DEFAULT '',
  notes TEXT NOT NULL DEFAULT '', final_status TEXT CHECK(final_status IN ('completed','cancelled'))
 );
+-- Private preparation notes, independent of price and schedule.
+CREATE TABLE IF NOT EXISTS booking_program (
+ booking_id TEXT PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
+ guest_count INTEGER CHECK(guest_count BETWEEN 1 AND 10000),
+ guest_names TEXT NOT NULL DEFAULT '',
+ program_notes TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 CREATE TRIGGER IF NOT EXISTS reserve_booking BEFORE UPDATE OF status ON bookings
 WHEN NEW.status='confirmed' AND OLD.status='pending'

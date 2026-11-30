@@ -382,10 +382,11 @@ function render(){
  if(!slots.length)textBlock(s,'p','Интервалы пока не добавлены.','muted');
  for(const slot of slots){
   const item=el('article',undefined,'record');textBlock(item,'h3',format(slot.start_at)+' — '+format(slot.end_at));
-  textBlock(item,'span',({open:'Свободно',blocked:'Заблокировано',reserved:'Занято / резерв'}[slot.status]||slot.status),'pill');
+  const awaiting=slot.status==='open'&&state.bookings.some(v=>v.slot_id===slot.id&&['pending','confirmed'].includes(v.status)&&!v.final_status);
+  textBlock(item,'span',awaiting?'Зарезервировано · ожидает согласования':({open:'Свободно',blocked:'Заблокировано',reserved:'Занято / резерв'}[slot.status]||slot.status),'pill');
   if(slot.note)textBlock(item,'p',slot.note);
-  if(slot.status!=='reserved')button(item,'Удалить интервал',async()=>{if(!confirm('Удалить выбранное время?'))return;try{await request('/api/admin/slots/delete','POST',{id:slot.id});await reload();}catch(e){alert(e.message);}});
-  slotControls(item,slot,request,reload);
+  if(slot.status!=='reserved'&&!awaiting)button(item,'Удалить интервал',async()=>{if(!confirm('Удалить выбранное время?'))return;try{await request('/api/admin/slots/delete','POST',{id:slot.id});await reload();}catch(e){alert(e.message);}});
+  if(!awaiting)slotControls(item,slot,request,reload);
   s.append(item);
  }
  if(!state.bookings.length)textBlock(b,'p','Заявок пока нет.','muted');
@@ -398,6 +399,19 @@ function render(){
   const pin=JSON.parse(v.quote_snapshot||'{}').destinationPin;if(pin&&Number.isFinite(pin.lat)&&Number.isFinite(pin.lng)){const a=el('a','Открыть точку на карте ↗');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pin.lat+','+pin.lng);a.target='_blank';a.rel='noopener noreferrer';item.append(a);}
   if(v.quote_summary)textBlock(item,'p','Зафиксировано при отправке · '+v.quote_summary);
   if(v.message)textBlock(item,'p',v.message);
+  const preparation=el('details'),heading=el('summary','✎ Редактировать заказ · подготовка праздника');
+  preparation.append(heading);
+  if(v.guest_count!=null)textBlock(preparation,'p','Гостей: '+v.guest_count);
+  const editor=el('form');editor.className='admin-grid';
+  const field=(title,tag,value)=>{const label=el('label',title),control=el(tag);control.value=value??'';label.append(control);editor.append(label);return control;};
+  const guests=field('Количество гостей (если известно)','input',v.guest_count);guests.type='number';guests.min='1';guests.max='10000';guests.step='1';
+  const names=field('Имена гостей / детей','textarea',v.guest_names);names.maxLength=4000;names.rows=4;
+  const notes=field('Пожелания и сценарий праздника','textarea',v.program_notes);notes.maxLength=4000;notes.rows=5;
+  textBlock(editor,'p','Только для администратора. Указывайте лишь необходимые для поздравления данные. Цена и время не меняются.','muted');
+  const save=el('button','Сохранить данные праздника','btn btn-dark');save.type='submit';editor.append(save);
+  const feedback=el('p','','status');feedback.setAttribute('role','status');editor.append(feedback);
+  editor.addEventListener('submit',async e=>{e.preventDefault();if(!editor.reportValidity())return;save.disabled=true;try{await request('/api/admin/bookings/program','POST',{id:v.id,guestCount:guests.value===''?null:guests.valueAsNumber,guestNames:names.value,programNotes:notes.value});feedback.textContent='Данные сохранены.';await reload();}catch(err){feedback.textContent=err.message;feedback.classList.add('error');}finally{save.disabled=false;}});
+  preparation.append(editor);item.append(preparation);
   textBlock(item,'small','Заявка: '+v.id+' · '+v.created_at);
   if(!v.final_status&&v.status==='pending')for(const [label,next,cls] of [...(JSON.parse(v.quote_snapshot||'{}').prepayment?.amount?[]:[['Подтвердить','confirmed','confirm']]),...(v.deposit_number?[]:[['Отклонить','declined','decline']])]){
    button(item,label,async()=>{if(!confirm('Обработать заявку: '+label+'?'))return;try{await request('/api/admin/bookings/status','POST',{id:v.id,status:next});await reload();}catch(e){alert(e.message);}},cls);
