@@ -45,3 +45,11 @@ test('overview cards open distinct order filters, preserving order controls and 
  d.getElementById('p').remove();go('#orders/pending');assert.equal(d.getElementById('bookingEmpty').hidden,false);assert.match(d.getElementById('bookingEmpty').textContent,/Нет заявок/);
  dom.window.close();
 });
+
+test('new messages metric opens unread messages only',()=>{
+ const dom=new JSDOM(html,{url:'https://test.example/admin'});const d=dom.window.document;const nav=mountAdminNavigation(d,dom.window);
+ for(const status of ['read','unread']){const card=d.createElement('article');card.dataset.messageStatus=status;d.getElementById('messageList').append(card);}
+ dom.window.history.replaceState(null,'',d.getElementById('metric-unread').closest('a').getAttribute('href'));nav.showCurrent();
+ assert.deepEqual([...d.querySelectorAll('#messageList article')].filter(a=>!a.hidden).map(a=>a.dataset.messageStatus),['unread']);
+ dom.window.history.replaceState(null,'','#messages');nav.showCurrent();assert.equal([...d.querySelectorAll('#messageList article')].filter(a=>!a.hidden).length,2);dom.window.close();
+});

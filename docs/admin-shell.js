@@ -22,6 +22,19 @@ export function applyOrderFilter(doc,filter){
  }
  return visible;
 }
+export function messageFilterFromHash(hash){
+ const match=/^#messages\/(unread|read)$/.exec(hash);return match?match[1]:'all';
+}
+export function applyMessageFilter(doc,filter){
+ let visible=0;
+ for(const card of doc.querySelectorAll('#messageList [data-message-status]')){
+  card.hidden=filter!=='all'&&card.dataset.messageStatus!==filter;if(!card.hidden)visible++;
+ }
+ for(const link of doc.querySelectorAll('[data-message-filter]')){
+  if(link.dataset.messageFilter===filter)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+ }
+ const empty=doc.getElementById('messageEmpty');if(empty){empty.hidden=visible!==0;empty.textContent=filter==='unread'?'Новых сообщений нет.':filter==='read'?'Прочитанных сообщений нет.':'Сообщений пока нет.';}
+}
 export function mountAdminNavigation(doc,win){
  const root=doc.getElementById('dashboard'),title=doc.getElementById('adminPageTitle');
  const panels=[...root.querySelectorAll('[data-admin-page]')],links=[...root.querySelectorAll('[data-admin-link]')];
@@ -29,6 +42,7 @@ export function mountAdminNavigation(doc,win){
  function route(){
   let key=win.location.hash.slice(1);
   if(/^orders\/(pending|confirmed|history|all)$/.test(key))return 'orders';
+  if(/^messages\/(unread|read)$/.test(key))return 'messages';
   if(!Object.hasOwn(pageTitles,key)){
    const old=doc.getElementById(key);
    key=old?.closest('[data-admin-page]')?.dataset.adminPage||'overview';
@@ -36,7 +50,7 @@ export function mountAdminNavigation(doc,win){
   return key;
  }
  function showCurrent({focus=false}={}){
-  const key=route(),filter=orderFilterFromHash(win.location.hash),identity=key==='orders'?key+'/'+filter:key,changed=identity!==current;current=identity;
+  const key=route(),filter=orderFilterFromHash(win.location.hash),messageFilter=messageFilterFromHash(win.location.hash),identity=key==='orders'?key+'/'+filter:key==='messages'?key+'/'+messageFilter:key,changed=identity!==current;current=identity;
   for(const panel of panels)panel.hidden=panel.dataset.adminPage!==key;
   for(const link of links){
    const active=link.dataset.adminLink===key||link.dataset.adminLink==='more'&&['finance','pricing','gifts','website','settings'].includes(key);
@@ -44,6 +58,7 @@ export function mountAdminNavigation(doc,win){
   }
   title.textContent=key==='orders'?orderFilterTitles[filter]:pageTitles[key];
   if(key==='orders')applyOrderFilter(doc,filter);
+  if(key==='messages')applyMessageFilter(doc,messageFilter);
   if(changed&&focus&&!root.classList.contains('hidden')){title.focus({preventScroll:true});win.scrollTo(0,0);}
   return key;
  }

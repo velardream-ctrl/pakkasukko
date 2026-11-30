@@ -1,5 +1,5 @@
 import {checkAdminRelease} from './admin-update.js?v=1';
-import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash} from './admin-shell.js?v=2';
+import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,applyMessageFilter,messageFilterFromHash} from './admin-shell.js?v=3';
 import {giftKinds} from './gift-codes.js';
 import {headingControls,introHeading} from './text-presentation.js';
 import {initial} from './site.js?v=70';
@@ -468,9 +468,9 @@ function render(){
   b.append(item);
  }
  applyOrderFilter(document,orderFilterFromHash(location.hash));
- if(!state.messages.length)textBlock(m,'p','Сообщений пока нет.','muted');
+ 
  for(const v of state.messages){
-  const item=el('article',undefined,'record');textBlock(item,'h3',v.name);
+  const item=el('article',undefined,'record');item.dataset.messageStatus=v.status;textBlock(item,'h3',v.name);
   textBlock(item,'p','Контакт: '+v.contact);textBlock(item,'p',v.message);textBlock(item,'small',v.created_at+' · '+v.status);
   if(v.status==='unread')button(item,'Отметить прочитанным',async()=>{try{await request('/api/admin/messages/read','POST',{id:v.id});await reload();}catch(e){alert(e.message);}});
   const remove=button(item,'Удалить сообщение',async()=>{
@@ -481,6 +481,7 @@ function render(){
   },'decline');
   m.append(item);
  }
+ applyMessageFilter(document,messageFilterFromHash(location.hash));
 
 }
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();try{await request('/api/admin/login','POST',Object.fromEntries(new FormData(e.currentTarget)));$('loginForm').reset();status('loginStatus','');await reload();}catch(err){status('loginStatus',err.message,true);}});
