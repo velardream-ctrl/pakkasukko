@@ -38,7 +38,11 @@ for(const [key,value] of [['TURNSTILE_SITE_KEY',siteKey],['OWNER_EMAIL',ownerEma
 }
 const config='.pakkasukko-preview.toml', secrets=process.env.RUNNER_TEMP+'/pakkasukko-worker-secrets.json';
 const wrangler=(...args)=>execFileSync('node_modules/.bin/wrangler',[...args,'--config',config],{stdio:'inherit'});
+const adminPath='docs/admin.html',adminOriginal=readFileSync(adminPath,'utf8');
 try{
+ const release=process.env.GITHUB_SHA||execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+ if(!/^[a-f0-9]{40}$/.test(release)||!adminOriginal.includes('name="pakkasukko-release" content="development"'))throw Error('Admin release marker unavailable');
+ writeFileSync(adminPath,adminOriginal.replace('name="pakkasukko-release" content="development"','name="pakkasukko-release" content="'+release+'"'));
  writeFileSync(config,original.replace('00000000-0000-0000-0000-000000000000',db.uuid));
  const secure={ADMIN_PASSWORD:password,SESSION_SECRET:randomBytes(48).toString('hex')};
  if(turnstileSecret)secure.TURNSTILE_SECRET=turnstileSecret;
@@ -102,7 +106,7 @@ try{
      fetch(url+'/api/advance/view?id=00000000-0000-0000-0000-000000000000&token='+ '0'.repeat(64),{cache:'no-store'})
    ]);
    const html=await admin.text(),body=await denied.json().catch(()=>null);
-   if(admin.ok&&html.includes('id="automaticBank"')&&html.includes('id="holdHours"')&&html.includes('data-admin-page="orders"')&&html.includes('class="admin-mobile-nav"')&&denied.status===404&&body?.error==='Счёт не найден.'){advanceReady=true;break;}
+   if(admin.ok&&html.includes('id="automaticBank"')&&html.includes('id="holdHours"')&&html.includes('data-admin-page="orders"')&&html.includes('class="admin-mobile-nav"')&&html.includes('name="pakkasukko-release" content="'+release+'"')&&html.includes('id="adminUpdate"')&&denied.status===404&&body?.error==='Счёт не найден.'){advanceReady=true;break;}
    if(attempt<9)await new Promise(resolve=>setTimeout(resolve,1000));
  }
  if(!advanceReady)throw Error('Advance booking controls or secure public route unavailable');
@@ -139,4 +143,4 @@ try{
  console.log('Readiness (no secret values): Turnstile='+booking.turnstileConfigured+', Resend='+booking.emailConfigured+', testEmailSent='+booking.mailTestSent+', liveBookings='+booking.enabled);
  await owner.request('/api/admin/logout',{method:'POST'});
  console.log('Verified site '+url+' and admin '+url+'/admin');
-}finally{for(const path of [config,secrets])try{unlinkSync(path)}catch{}}
+}finally{writeFileSync(adminPath,adminOriginal);for(const path of [config,secrets])try{unlinkSync(path)}catch{}}

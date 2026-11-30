@@ -77,3 +77,10 @@
  .admin-mobile-nav .admin-nav-icon{font-size:22px}
 }
 @media(max-width:360px){.admin-app .admin-top .brand{font-size:14px}.admin-app .admin-top .brand img{width:24px;height:24px}.admin-refresh span{display:none}.admin-mobile-nav a{font-size:9px}}
+
+.admin-update-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+.admin-update{background:#102637;color:#fff4db;border-color:#102637}
+.admin-update-status{font-size:13px;font-weight:650;color:#315b4a;margin:0 2px 12px;overflow-wrap:anywhere}
+.admin-update-status:empty{display:none}
+.admin-update-status.error{color:#a8313c}
+@media(max-width:560px){.admin-update-actions{gap:5px}.admin-update-actions .admin-refresh{padding:7px 8px;font-size:12px}.admin-update-actions .admin-refresh span{display:inline}.admin-workspace-head{flex-wrap:wrap}}

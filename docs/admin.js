@@ -1,3 +1,4 @@
+import {checkAdminRelease} from './admin-update.js?v=1';
 import {mountAdminNavigation,updateAdminOverview} from './admin-shell.js?v=1';
 import {giftKinds} from './gift-codes.js';
 import {headingControls,introHeading} from './text-presentation.js';
@@ -14,14 +15,32 @@ import {moveControls,slotControls} from './reschedule-panel.js';
 const $=id=>document.getElementById(id);
 let state=null,publicServices={},stripeConnection={enabled:false,mode:'off'};
 const navigation=mountAdminNavigation(document,window);
-$('adminRefresh').addEventListener('click',async()=>{const control=$('adminRefresh');control.disabled=true;try{await reload();}finally{control.disabled=false;}});
+let refreshingAdmin=false;
+function updateStatus(message,error=false){const node=$('adminUpdateStatus');node.textContent=message;node.classList.toggle('error',error);}
+$('adminRefresh').addEventListener('click',async()=>{
+ if(refreshingAdmin)return;
+ if(!confirm('Обновить данные с сервера? Несохранённые изменения в формах могут быть потеряны.'))return;
+ const control=$('adminRefresh');control.disabled=true;refreshingAdmin=true;updateStatus('Обновляем данные…');
+ try{if(await reload())updateStatus('Данные обновлены.');}finally{refreshingAdmin=false;control.disabled=false;}
+});
+$('adminUpdate').addEventListener('click',async()=>{
+ const control=$('adminUpdate');if(control.disabled)return;control.disabled=true;updateStatus('Проверяем новую версию…');
+ try{
+  const result=await checkAdminRelease({current:document.querySelector('meta[name="pakkasukko-release"]')?.content,fetcher:fetch,parse:html=>new DOMParser().parseFromString(html,'text/html')});
+  if(!result.changed){updateStatus('Установлена последняя версия сайта.');return;}
+  updateStatus('Доступна новая версия сайта.');
+  if(!confirm('Установить обновление? Сохраните изменения в формах перед продолжением. Вы останетесь в текущем разделе; действующая сессия сохраняется.'))return;
+  location.reload();
+ }catch(e){updateStatus('Не удалось проверить обновления. '+e.message,true);}
+ finally{control.disabled=false;}
+});
 const preview=location.hostname.endsWith('github.io')||location.hostname.endsWith('githack.com');
 if(!preview)request('/api/public-config').then(config=>applyBrand(document,config.site?.logo)).catch(()=>{});
 if(preview){$('previewNotice').classList.remove('hidden');$('loginForm').querySelector('button').disabled=true;}
 async function request(path,method='GET',data){
  const r=await fetch(path,{method,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined,cache:'no-store'});
- let body;try{body=await r.json();}catch{throw Error('Сервер бронирования ещё не подключён.');}
- if(!r.ok)throw Error(body.error||'Ошибка сервера');return body;
+ let body;try{body=await r.json();}catch{const e=Error('Сервер бронирования ещё не подключён.');e.status=r.status;throw e;}
+ if(!r.ok){const e=Error(body.error||'Ошибка сервера');e.status=r.status;throw e;}return body;
 }
 function status(id,message,isError=false){$(id).textContent=message;$(id).classList.toggle('error',isError);}
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);if(cls)node.className=cls;return node;}
@@ -52,8 +71,14 @@ async function loadDistanceSettings(){try{const s=await request('/api/admin/dist
 $('distanceSettings')?.addEventListener('toggle',()=>{if($('distanceSettings').open)loadDistanceSettings();});
 $('distanceForm').onsubmit=async e=>{e.preventDefault();try{await request('/api/admin/distance-settings','POST',{origin:$('distanceOrigin').value,enabled:$('distanceEnabled').checked,dailyLimit:$('distanceLimit').valueAsNumber});status('distanceStatus','Сохранено.');}catch(e){status('distanceStatus',e.message,true);}};
 async function reload(){
- try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);render();renderFare();renderPrepayments();renderPerformance();await reloadInvoices();await reloadBookingState();await renderVideoOrders($('videoOrderList'),request);}
- catch(e){$('dashboard').classList.add('hidden');$('adminLoginTitle').classList.remove('hidden');$('loginBox').classList.remove('hidden');$('logout').classList.add('hidden');}
+ try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);render();renderFare();renderPrepayments();renderPerformance();await reloadInvoices();await reloadBookingState();await renderVideoOrders($('videoOrderList'),request);return true;}
+ catch(e){
+  if(e.status===401||!state){
+   $('dashboard').classList.add('hidden');$('adminLoginTitle').classList.remove('hidden');$('loginBox').classList.remove('hidden');$('logout').classList.add('hidden');
+   if(e.status===401){state=null;}else status('loginStatus',e.message,true);
+  }else updateStatus('Не удалось обновить данные: '+e.message,true);
+  return false;
+ }
 }
 async function reloadInvoices(){
  const box=$('invoiceList');box.replaceChildren();

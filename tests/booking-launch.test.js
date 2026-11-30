@@ -460,3 +460,21 @@ test('pending booking hides slot immediately; cancelling frees it; private progr
  assert.equal((await request('admin/bookings/delete',{id:'event-one'})).status,200);
  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM booking_program').get().n,0);
 });
+
+test('owner session survives deployment secret rotation but not logout, expiration or password changes',async()=>{
+ const {env,sqlite,request,login}=fixture();
+ assert.equal((await login()).status,200);
+ assert.equal((await request('admin/dashboard')).status,200);
+ env.SESSION_SECRET=crypto.randomUUID()+crypto.randomUUID();
+ assert.equal((await request('admin/dashboard')).status,200);
+ const previousPassword=env.ADMIN_PASSWORD;
+ env.ADMIN_PASSWORD='another-long-password';
+ assert.equal((await request('admin/dashboard')).status,401);
+ env.ADMIN_PASSWORD=previousPassword;
+ assert.equal((await request('admin/dashboard')).status,200);
+ sqlite.prepare('UPDATE sessions SET expires=?').run(Date.now()-1000);
+ assert.equal((await request('admin/dashboard')).status,401);
+ assert.equal((await login()).status,200);
+ assert.equal((await request('admin/logout',{})).status,200);
+ assert.equal((await request('admin/dashboard')).status,401);
+});

@@ -67,8 +67,14 @@ async function parse(req){const text=await req.text();if(text.length>40000)throw
 async function mac(secret,body){const enc=new TextEncoder();const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode(body)))).map(n=>n.toString(16).padStart(2,'0')).join('');}
 function same(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let difference=0;for(let i=0;i<a.length;i++)difference|=a.charCodeAt(i)^b.charCodeAt(i);return difference===0;}
 function session(req){return (req.headers.get('Cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('pakkasukko_session='))?.slice('pakkasukko_session='.length)||'';}
-async function adminOK(req,env){if(!env.SESSION_SECRET)return false;const token=session(req);if(!token)return false;
- const row=await env.DB.prepare('SELECT expires FROM sessions WHERE digest=?').bind(await mac(env.SESSION_SECRET,token)).first();return row?.expires>Date.now();}
+// Authentication uses high-entropy opaque tokens. Bind session digests to the owner
+// password, not the deployment-rotated key used by other Worker functions.
+const ownerSessionDigest=(env,token)=>mac(env.ADMIN_PASSWORD,'pakkasukko-owner-session:v2:'+token);
+async function adminOK(req,env){
+ if(!env.ADMIN_PASSWORD||!env.SESSION_SECRET)return false;const token=session(req);if(!/^[a-f0-9-]{72}$/.test(token))return false;
+ const row=await env.DB.prepare('SELECT expires FROM sessions WHERE digest=?').bind(await ownerSessionDigest(env,token)).first();
+ return Boolean(row?.expires>Date.now());
+}
 async function rateLimit(req,env,kind,count,minutes){
  const hash=await mac(env.SESSION_SECRET||'pakkasukko-rate-limit',req.headers.get('CF-Connecting-IP')||'local');
  const since=new Date(Date.now()-minutes*60000).toISOString();
@@ -244,11 +250,11 @@ async function api(req,env,ctx,url){
    const raw=await parse(req),candidate=clean(raw.password,500);
    if(!same(await mac(env.SESSION_SECRET,candidate),await mac(env.SESSION_SECRET,env.ADMIN_PASSWORD)))return fail('Неверный пароль.',401);
    const token=crypto.randomUUID()+crypto.randomUUID();
-   await env.DB.prepare('INSERT INTO sessions VALUES(?,?)').bind(await mac(env.SESSION_SECRET,token),Date.now()+28800000).run();
+   await env.DB.prepare('INSERT INTO sessions VALUES(?,?)').bind(await ownerSessionDigest(env,token),Date.now()+28800000).run();
    return reply({ok:true},200,{'Set-Cookie':'pakkasukko_session='+token+'; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=28800'+(url.protocol==='https:'?'; Secure':'')});
  }
  if(path==='/api/admin/logout'&&method==='POST'){
-   await env.DB.prepare('DELETE FROM sessions WHERE digest=?').bind(await mac(env.SESSION_SECRET,session(req))).run();
+   if(env.ADMIN_PASSWORD&&session(req))await env.DB.prepare('DELETE FROM sessions WHERE digest=?').bind(await ownerSessionDigest(env,session(req))).run();
    return reply({ok:true},200,{'Set-Cookie':'pakkasukko_session=; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=0'});
  }
  if(!await adminOK(req,env))return fail('Необходим вход владельца.',401);
@@ -427,6 +433,7 @@ export default {async fetch(req,env,ctx){
     return response;
   }
   const response=await env.ASSETS.fetch(req),h=new Headers(response.headers);
+  if(['/admin','/admin.html'].includes(url.pathname))h.set('Cache-Control','no-store');
   h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','strict-origin-when-cross-origin');h.set('X-Frame-Options','DENY');h.set('X-Robots-Tag','noindex,nofollow');
   return new Response(response.body,{status:response.status,headers:h});
  }catch(e){console.error('Pakkasukko server exception',e?.message);return fail('Ошибка обработки запроса.',500);}
