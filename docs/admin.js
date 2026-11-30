@@ -1,5 +1,5 @@
 import {checkAdminRelease} from './admin-update.js?v=1';
-import {mountAdminNavigation,updateAdminOverview} from './admin-shell.js?v=1';
+import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash} from './admin-shell.js?v=2';
 import {giftKinds} from './gift-codes.js';
 import {headingControls,introHeading} from './text-presentation.js';
 import {initial} from './site.js?v=70';
@@ -417,9 +417,8 @@ function render(){
   if(!awaiting)slotControls(item,slot,request,reload);
   s.append(item);
  }
- if(!state.bookings.length)textBlock(b,'p','Заявок пока нет.','muted');
  for(const v of state.bookings){
-  const item=el('article',undefined,'record');textBlock(item,'h3',format(v.start_at)+' — '+format(v.end_at));
+  const item=el('article',undefined,'record');item.dataset.bookingGroup=bookingGroup(v);textBlock(item,'h3',format(v.start_at)+' — '+format(v.end_at));
   textBlock(item,'span',v.final_status?({completed:'Выполнено',cancelled:'Отменено'}[v.final_status]||v.final_status):v.deposit_status==='requested'?'Резерв · ожидает предоплату':v.deposit_status==='paid'?'Предоплата получена':({pending:'Ожидает',confirmed:'Подтверждено',declined:'Отклонено'}[v.status]||v.status),'pill '+v.status);
   textBlock(item,'p',v.name+' · '+v.service);
   textBlock(item,'p','Телефон: '+v.phone+' · Email: '+(v.email||'—'));
@@ -468,6 +467,7 @@ function render(){
    invoiceControls(item,v,request,reload);
   b.append(item);
  }
+ applyOrderFilter(document,orderFilterFromHash(location.hash));
  if(!state.messages.length)textBlock(m,'p','Сообщений пока нет.','muted');
  for(const v of state.messages){
   const item=el('article',undefined,'record');textBlock(item,'h3',v.name);

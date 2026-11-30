@@ -84,3 +84,9 @@
 .admin-update-status:empty{display:none}
 .admin-update-status.error{color:#a8313c}
 @media(max-width:560px){.admin-update-actions{gap:5px}.admin-update-actions .admin-refresh{padding:7px 8px;font-size:12px}.admin-update-actions .admin-refresh span{display:inline}.admin-workspace-head{flex-wrap:wrap}}
+
+.admin-app .admin-welcome h2{color:#fff7e6}
+.admin-order-filters{display:flex;flex-wrap:wrap;gap:7px;margin:15px 0}
+.admin-order-filters a{display:inline-flex;align-items:center;min-height:40px;padding:8px 12px;border:1px solid #cbd9df;border-radius:10px;background:#f7fafb;color:#23455a;font-size:13px;font-weight:650;text-align:center;line-height:1.3}
+.admin-order-filters a[aria-current=page]{background:#102637;color:#fff4db;border-color:#102637}
+@media(max-width:480px){.admin-order-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.admin-order-filters a{justify-content:center;padding:8px 6px}}

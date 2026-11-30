@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {readFileSync} from 'node:fs';
-import {mountAdminNavigation,updateAdminOverview,pageTitles} from '../docs/admin-shell.js';
+import {mountAdminNavigation,updateAdminOverview,pageTitles,bookingGroup,applyOrderFilter,orderFilterFromHash} from '../docs/admin-shell.js';
 const html=readFileSync(new URL('../docs/admin.html',import.meta.url),'utf8');
 test('admin has one screen visible and preserves original tools and form values on navigation',()=>{
  const dom=new JSDOM(html,{url:'https://test.example/admin#orders'});
@@ -24,5 +24,24 @@ test('overview counts only available times, active bookings and unread messages'
  const values=updateAdminOverview(d,{bookings:[{slot_id:'x',status:'pending'},{slot_id:'y',status:'confirmed'},{slot_id:'z',status:'pending',final_status:'cancelled'}],slots:[{id:'x',status:'open',start_at:'2099-12-24T17:30'},{id:'z',status:'open',start_at:'2099-12-24T18:00'},{id:'old',status:'open',start_at:'2000-01-01T10:00'}],messages:[{status:'unread'},{status:'read'}]});
  assert.deepEqual(values,{pending:1,confirmed:1,free:1,unread:1});
  assert.equal(d.getElementById('metric-free').textContent,'1');assert.equal(d.querySelector('[data-admin-count=orders]').hidden,false);
+ dom.window.close();
+});
+
+test('overview cards open distinct order filters, preserving order controls and drafts',()=>{
+ const dom=new JSDOM(html,{url:'https://test.example/admin#overview'});const d=dom.window.document;
+ const nav=mountAdminNavigation(d,dom.window);
+ assert.equal(d.getElementById('metric-pending').closest('a').getAttribute('href'),'#orders/pending');
+ assert.equal(d.getElementById('metric-confirmed').closest('a').getAttribute('href'),'#orders/confirmed');
+ const rows=[{id:'p',status:'pending'},{id:'c',status:'confirmed'},{id:'a',status:'confirmed',final_status:'completed'},{id:'d',status:'declined'}];
+ for(const row of rows){const card=d.createElement('article');card.id=row.id;card.dataset.bookingGroup=bookingGroup(row);const input=d.createElement('input');card.append(input);d.getElementById('bookingList').append(card);}
+ const visible=()=>[...d.querySelectorAll('#bookingList article')].filter(a=>!a.hidden).map(a=>a.id);
+ const go=hash=>{dom.window.history.replaceState(null,'',hash);nav.showCurrent();};
+ d.querySelector('#p input').value='draft';
+ go('#orders/pending');assert.deepEqual(visible(),['p']);assert.equal(d.getElementById('adminPageTitle').textContent,'Ожидают согласования');
+ assert.equal(d.getElementById('videoOrdersPanel').hidden,true);
+ go('#orders/confirmed');assert.deepEqual(visible(),['c']);assert.equal(d.getElementById('adminPageTitle').textContent,'Подтверждённые заказы');
+ go('#orders/history');assert.deepEqual(visible(),['a','d']);
+ go('#orders');assert.deepEqual(visible(),['p','c','a','d']);assert.equal(d.getElementById('videoOrdersPanel').hidden,false);assert.equal(d.querySelector('#p input').value,'draft');
+ d.getElementById('p').remove();go('#orders/pending');assert.equal(d.getElementById('bookingEmpty').hidden,false);assert.match(d.getElementById('bookingEmpty').textContent,/Нет заявок/);
  dom.window.close();
 });

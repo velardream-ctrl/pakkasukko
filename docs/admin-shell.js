@@ -1,10 +1,34 @@
 export const pageTitles={overview:'Обзор',orders:'Заказы',calendar:'Календарь',messages:'Сообщения',finance:'Финансы',pricing:'Тарифы и программы',gifts:'Сертификаты',website:'Редактор сайта',settings:'Настройки',more:'Все разделы'};
+export const orderFilterTitles={all:'Заказы',pending:'Ожидают согласования',confirmed:'Подтверждённые заказы',history:'Архив заказов'};
+export function bookingGroup(booking){
+ return !booking.final_status&&['pending','confirmed'].includes(booking.status)?booking.status:'history';
+}
+export function orderFilterFromHash(hash){
+ const key=hash.replace(/^#/,'').split('/');
+ return key[0]==='orders'&&Object.hasOwn(orderFilterTitles,key[1])?key[1]:'all';
+}
+export function applyOrderFilter(doc,filter){
+ if(!Object.hasOwn(orderFilterTitles,filter))filter='all';
+ const cards=[...doc.querySelectorAll('#bookingList [data-booking-group]')];
+ let visible=0;
+ for(const card of cards){card.hidden=filter!=='all'&&card.dataset.bookingGroup!==filter;if(!card.hidden)visible++;}
+ for(const link of doc.querySelectorAll('[data-order-filter]')){
+  if(link.dataset.orderFilter===filter)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+ }
+ const video=doc.getElementById('videoOrdersPanel');if(video)video.hidden=filter!=='all';
+ const empty=doc.getElementById('bookingEmpty');if(empty){
+  empty.hidden=visible!==0;
+  empty.textContent=({all:'Заявок на визиты пока нет.',pending:'Нет заявок, ожидающих согласования.',confirmed:'Нет подтверждённых заказов.',history:'Архив пока пуст.'})[filter];
+ }
+ return visible;
+}
 export function mountAdminNavigation(doc,win){
  const root=doc.getElementById('dashboard'),title=doc.getElementById('adminPageTitle');
  const panels=[...root.querySelectorAll('[data-admin-page]')],links=[...root.querySelectorAll('[data-admin-link]')];
  let current=null;
  function route(){
   let key=win.location.hash.slice(1);
+  if(/^orders\/(pending|confirmed|history|all)$/.test(key))return 'orders';
   if(!Object.hasOwn(pageTitles,key)){
    const old=doc.getElementById(key);
    key=old?.closest('[data-admin-page]')?.dataset.adminPage||'overview';
@@ -12,13 +36,14 @@ export function mountAdminNavigation(doc,win){
   return key;
  }
  function showCurrent({focus=false}={}){
-  const key=route(),changed=key!==current;current=key;
+  const key=route(),filter=orderFilterFromHash(win.location.hash),identity=key==='orders'?key+'/'+filter:key,changed=identity!==current;current=identity;
   for(const panel of panels)panel.hidden=panel.dataset.adminPage!==key;
   for(const link of links){
    const active=link.dataset.adminLink===key||link.dataset.adminLink==='more'&&['finance','pricing','gifts','website','settings'].includes(key);
    if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   }
-  title.textContent=pageTitles[key];
+  title.textContent=key==='orders'?orderFilterTitles[filter]:pageTitles[key];
+  if(key==='orders')applyOrderFilter(doc,filter);
   if(changed&&focus&&!root.classList.contains('hidden')){title.focus({preventScroll:true});win.scrollTo(0,0);}
   return key;
  }
@@ -27,7 +52,7 @@ export function mountAdminNavigation(doc,win){
 }
 export function updateAdminOverview(doc,state){
  const bookings=state.bookings||[],slots=state.slots||[],messages=state.messages||[];
- const active=bookings.filter(b=>!b.final_status&&['pending','confirmed'].includes(b.status));
+ const active=bookings.filter(b=>bookingGroup(b)!=='history');
  const used=new Set(active.map(b=>b.slot_id));
  const localNow=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).replace(' ','T');
  const values={pending:active.filter(b=>b.status==='pending').length,confirmed:active.filter(b=>b.status==='confirmed').length,free:slots.filter(s=>s.status==='open'&&!used.has(s.id)&&s.start_at>localNow).length,unread:messages.filter(m=>m.status==='unread').length};
