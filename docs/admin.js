@@ -1,3 +1,4 @@
+import {mountAdminNavigation,updateAdminOverview} from './admin-shell.js?v=1';
 import {giftKinds} from './gift-codes.js';
 import {headingControls,introHeading} from './text-presentation.js';
 import {initial} from './site.js?v=70';
@@ -12,6 +13,8 @@ import {moveControls,slotControls} from './reschedule-panel.js';
 
 const $=id=>document.getElementById(id);
 let state=null,publicServices={},stripeConnection={enabled:false,mode:'off'};
+const navigation=mountAdminNavigation(document,window);
+$('adminRefresh').addEventListener('click',async()=>{const control=$('adminRefresh');control.disabled=true;try{await reload();}finally{control.disabled=false;}});
 const preview=location.hostname.endsWith('github.io')||location.hostname.endsWith('githack.com');
 if(!preview)request('/api/public-config').then(config=>applyBrand(document,config.site?.logo)).catch(()=>{});
 if(preview){$('previewNotice').classList.remove('hidden');$('loginForm').querySelector('button').disabled=true;}
@@ -49,8 +52,8 @@ async function loadDistanceSettings(){try{const s=await request('/api/admin/dist
 $('distanceSettings')?.addEventListener('toggle',()=>{if($('distanceSettings').open)loadDistanceSettings();});
 $('distanceForm').onsubmit=async e=>{e.preventDefault();try{await request('/api/admin/distance-settings','POST',{origin:$('distanceOrigin').value,enabled:$('distanceEnabled').checked,dailyLimit:$('distanceLimit').valueAsNumber});status('distanceStatus','Сохранено.');}catch(e){status('distanceStatus',e.message,true);}};
 async function reload(){
- try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');render();renderFare();renderPrepayments();renderPerformance();await reloadInvoices();await reloadBookingState();await renderVideoOrders($('videoOrderList'),request);}
- catch(e){$('dashboard').classList.add('hidden');$('loginBox').classList.remove('hidden');$('logout').classList.add('hidden');}
+ try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);render();renderFare();renderPrepayments();renderPerformance();await reloadInvoices();await reloadBookingState();await renderVideoOrders($('videoOrderList'),request);}
+ catch(e){$('dashboard').classList.add('hidden');$('adminLoginTitle').classList.remove('hidden');$('loginBox').classList.remove('hidden');$('logout').classList.add('hidden');}
 }
 async function reloadInvoices(){
  const box=$('invoiceList');box.replaceChildren();
