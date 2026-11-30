@@ -1,6 +1,7 @@
 import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import {makeOwnerClient} from './deploy-owner-client.mjs';
 const {CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_API_TOKEN:token,PAKKASUKKO_ADMIN_PASSWORD:password,
  PAKKASUKKO_TURNSTILE_SITE_KEY:siteKey='',PAKKASUKKO_TURNSTILE_SECRET:turnstileSecret='',
  PAKKASUKKO_RESEND_API_KEY:resendKey='',PAKKASUKKO_OWNER_EMAIL:ownerEmail='',PAKKASUKKO_FROM_EMAIL:fromEmail='',
@@ -76,46 +77,23 @@ try{
  }else console.log('Google Maps bindings incomplete; automatic map not activated by deployment.');
  console.log('Pakkasukko calendar availability endpoint ready; live booking enabled: '+publicConfig.bookingsEnabled);
  console.log('Pakkasukko R2 media binding ready: '+health.mediaReady);
- const login=await fetch(url+'/api/admin/login',{method:'POST',redirect:'error',headers:{Origin:url,'Content-Type':'application/json'},body:JSON.stringify({password})});
- if(!login.ok)throw Error('Owner login check failed (HTTP '+login.status+')');
- let cookie=login.headers.get('set-cookie')?.split(';')[0];
- if(!cookie)throw Error('Session cookie missing');
+ const owner=makeOwnerClient({url,password});
+ await owner.login();
  let editorOk=false,lastStatus='not started';
- // Worker edges may briefly disagree on a newly rotated SESSION_SECRET.
- // Re-authenticate after a 401 and allow extra time for the new deployment to propagate.
- for(let attempt=0;attempt<14;attempt++){
-   const editor=await fetch(url+'/api/admin/editor',{headers:{Cookie:cookie},cache:'no-store'});
+ for(let attempt=0;attempt<5;attempt++){
+   const editor=await owner.request('/api/admin/editor');
    lastStatus='HTTP '+editor.status;
-   if(editor.ok){
-     const data=await editor.json().catch(()=>null);
-     if(Array.isArray(data?.history)){editorOk=true;break;}
-     lastStatus+=' (unexpected response)';
-   }
-   if(editor.status===401){
-     const again=await fetch(url+'/api/admin/login',{method:'POST',redirect:'error',
-       headers:{Origin:url,'Content-Type':'application/json'},body:JSON.stringify({password})});
-     if(again.ok)cookie=again.headers.get('set-cookie')?.split(';')[0]||cookie;
-   }
-   if(attempt<13)await new Promise(resolve=>setTimeout(resolve,700*Math.min(attempt+1,4)));
+   if(editor.ok&&Array.isArray((await editor.json().catch(()=>null))?.history)){editorOk=true;break;}
+   if(attempt<4)await new Promise(resolve=>setTimeout(resolve,1000));
  }
  if(!editorOk)throw Error('Editor check failed after retries: '+lastStatus);
- // During deployment different Cloudflare edges can briefly serve older sessions.
- // Re-authenticate if the rotating SESSION_SECRET causes an intermittent 401.
- let booking=null,lastBookingStatus='not started';
- for(let attempt=0;attempt<10;attempt++){
-   const response=await fetch(url+'/api/admin/booking-state',{headers:{Cookie:cookie},cache:'no-store'});
-   lastBookingStatus='HTTP '+response.status;
-   const body=await response.json().catch(()=>null);
-   if(response.ok&&typeof body?.enabled==='boolean'&&Array.isArray(body.missing)){
-     booking=body;break;
-   }
-   if(response.status===401){
-     const again=await fetch(url+'/api/admin/login',{method:'POST',redirect:'error',headers:{Origin:url,'Content-Type':'application/json'},body:JSON.stringify({password})});
-     if(again.ok)cookie=again.headers.get('set-cookie')?.split(';')[0]||cookie;
-   }
-   if(attempt<9)await new Promise(resolve=>setTimeout(resolve,700*(attempt+1)));
- }
- if(!booking)throw Error('Owner booking readiness API not ready: '+lastBookingStatus);
+ const bookingResponse=await owner.request('/api/admin/booking-state');
+ const booking=await bookingResponse.json().catch(()=>null);
+ if(!bookingResponse.ok||typeof booking?.enabled!=='boolean'||!Array.isArray(booking.missing))throw Error('Owner booking readiness API not ready: HTTP '+bookingResponse.status);
+ const dashboardResponse=await owner.request('/api/admin/dashboard');
+ const dashboard=await dashboardResponse.json().catch(()=>null);
+ if(!dashboardResponse.ok||!Array.isArray(dashboard?.bookings)||!Array.isArray(dashboard?.slots)||!Array.isArray(dashboard?.messages))throw Error('Owner dashboard check failed: HTTP '+dashboardResponse.status);
+ console.log('Owner dashboard data ready.');
  // Read-only smoke checks: no test bookings, real transfers or settings changes.
  let advanceReady=false;
  for(let attempt=0;attempt<10;attempt++){
@@ -124,13 +102,13 @@ try{
      fetch(url+'/api/advance/view?id=00000000-0000-0000-0000-000000000000&token='+ '0'.repeat(64),{cache:'no-store'})
    ]);
    const html=await admin.text(),body=await denied.json().catch(()=>null);
-   if(admin.ok&&html.includes('id="automaticBank"')&&html.includes('id="holdHours"')&&denied.status===404&&body?.error==='Счёт не найден.'){advanceReady=true;break;}
+   if(admin.ok&&html.includes('id="automaticBank"')&&html.includes('id="holdHours"')&&html.includes('data-admin-page="orders"')&&html.includes('class="admin-mobile-nav"')&&denied.status===404&&body?.error==='Счёт не найден.'){advanceReady=true;break;}
    if(attempt<9)await new Promise(resolve=>setTimeout(resolve,1000));
  }
  if(!advanceReady)throw Error('Advance booking controls or secure public route unavailable');
  console.log('Automatic bank advance UI ready; unknown payment link rejected.');
  // Authorized one-time tariff update; the database marker prevents overwriting later owner edits.
- const tariffUpdate=await fetch(url+'/api/admin/tariffs/competitive-2026',{method:'POST',headers:{Cookie:cookie,Origin:url,'Content-Type':'application/json'},body:'{}'});
+ const tariffUpdate=await owner.request('/api/admin/tariffs/competitive-2026',{method:'POST',body:'{}'});
  const tariffResult=await tariffUpdate.json().catch(()=>null);
  if(!tariffUpdate.ok||!tariffResult?.ok)throw Error('Competitive tariff migration failed (HTTP '+tariffUpdate.status+')');
  console.log('Competitive tariff migration: '+(tariffResult.alreadyApplied?'already applied':'applied; cities='+tariffResult.cityCount+', video cards='+tariffResult.videoCards+', payment mode='+tariffResult.paymentMode));
@@ -139,7 +117,7 @@ try{
   const f=verifiedTariffs.fares;
   if(f?.performance?.rates?.gift?.[0]?.solo!==4500||f?.performance?.rates?.home?.[0]?.solo!==6000||f?.prepayments?.rules?.Kitee?.amount!==2000||verifiedTariffs.services?.gift?.label!=='от 45 €'||verifiedTariffs.services?.home?.label!=='от 60 €')throw Error('New public tariffs did not match the migration');
  }
- const doorstepUpdate=await fetch(url+'/api/admin/tariffs/doorstep-2026',{method:'POST',headers:{Cookie:cookie,Origin:url,'Content-Type':'application/json'},body:'{}'});
+ const doorstepUpdate=await owner.request('/api/admin/tariffs/doorstep-2026',{method:'POST',body:'{}'});
  const doorstepResult=await doorstepUpdate.json().catch(()=>null);
  if(!doorstepUpdate.ok||!doorstepResult?.ok)throw Error('Doorstep tariff migration failed (HTTP '+doorstepUpdate.status+')');
  if(!doorstepResult.alreadyApplied){
@@ -148,7 +126,7 @@ try{
   if(JSON.stringify(gift?.map(r=>[r.minutes,r.solo,r.duo]))!==JSON.stringify([[10,4000,6500],[15,4500,7500],[20,5500,9000]])||current.services?.gift?.label!=='от 40 €'||current.fares?.performance?.rates?.home?.find(r=>r.minutes===45)?.duo!==16000)throw Error('Doorstep tariff verification failed');
  }
  console.log('Doorstep tariff migration: '+(doorstepResult.alreadyApplied?'already applied':'applied and verified'));
- const copyUpdate=await fetch(url+'/api/admin/editor/intro-copy-2026',{method:'POST',headers:{Cookie:cookie,Origin:url,'Content-Type':'application/json'},body:'{}'});
+ const copyUpdate=await owner.request('/api/admin/editor/intro-copy-2026',{method:'POST',body:'{}'});
  const copyResult=await copyUpdate.json().catch(()=>null);
  if(!copyUpdate.ok||!copyResult?.ok)throw Error('Intro copy migration failed (HTTP '+copyUpdate.status+')');
  if(!copyResult.alreadyApplied){
@@ -159,6 +137,6 @@ try{
  console.log('Intro copy migration: '+(copyResult.alreadyApplied?'already applied':'applied and verified'));
  console.log('Owner calendar launch controls ready.');
  console.log('Readiness (no secret values): Turnstile='+booking.turnstileConfigured+', Resend='+booking.emailConfigured+', testEmailSent='+booking.mailTestSent+', liveBookings='+booking.enabled);
- await fetch(url+'/api/admin/logout',{method:'POST',headers:{Cookie:cookie,Origin:url}});
+ await owner.request('/api/admin/logout',{method:'POST'});
  console.log('Verified site '+url+' and admin '+url+'/admin');
 }finally{for(const path of [config,secrets])try{unlinkSync(path)}catch{}}

@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/pakkasukko-deploy.yml'
       - 'scripts/deploy-preview.mjs'
+      - 'scripts/deploy-owner-client.mjs'
       - 'wrangler.toml'
       - 'docs/**'
       - 'src/**'
