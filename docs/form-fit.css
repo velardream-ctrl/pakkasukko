@@ -63,3 +63,14 @@ input[type="datetime-local"]::-webkit-datetime-edit{
 .booking-field-error{display:block;color:#a3212a;font-weight:650;font-size:13px;line-height:1.4;margin:4px 0;overflow-wrap:anywhere}
 #captcha,#videoCaptcha{max-width:100%;min-width:0;overflow:visible}
 @media(max-width:600px){.booking-form input,.booking-form select,.booking-form textarea,.letter input,.letter select,.letter textarea{font-size:16px!important}}
+
+/* Service-area warning is independent of the editable privacy text. */
+.local-booking-notice[hidden]{display:none!important}
+.local-booking-notice{display:block;box-sizing:border-box;margin:12px 0;padding:14px;border:1px solid #b68b49;border-radius:12px;background:#fff2d6;color:#563c1e;font:500 14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+.local-booking-notice strong{display:block;font-size:16px;margin-bottom:5px;color:#653c17}
+.local-booking-notice p{margin:0;color:inherit}
+.local-booking-dialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:calc(100% - 32px);max-width:480px;max-height:calc(100vh - 32px);overflow:auto;border:2px solid #d5ae6a;border-radius:20px;padding:24px;background:#fff6e3;color:#4e321b;box-shadow:0 12px 60px #0007;font:500 16px/1.55 system-ui,sans-serif}
+.local-booking-dialog::backdrop{background:#0b1c2ac9}
+.local-booking-dialog h2{color:#7b2028;font:700 25px/1.25 Georgia,serif;margin:0 0 12px}
+.local-booking-dialog p{color:#4e321b;margin:0 0 18px}
+.local-booking-dialog button{width:100%;min-height:44px;white-space:normal}

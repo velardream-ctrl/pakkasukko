@@ -1,4 +1,5 @@
 import {attachBookingValidation,submissionId} from './booking-validation.js?v=1';
+import {mountLocalBookingNotice} from './local-booking-notice.js?v=1';
 import {earlyDecember,decemberSlotAllowed,decemberNotice} from './december-availability.js?v=1';
 import {deliveryConfig,deliveryLink} from './video-service.js';
 import {mountFares} from './fare-form.js?v=75';
@@ -73,7 +74,7 @@ async function activate(){
       area.textContent='Свободные интервалы пока недоступны для просмотра.';
       return;
     }
-    const localNotice=document.createElement('p');localNotice.className='privacy-note';localNotice.setAttribute('role','status');localNotice.style.cssText='padding:12px;border:1px solid #cda86b;border-radius:10px;background:#fff2d6;color:#62421b;font-weight:650;';localNotice.hidden=true;select.after(localNotice);
+    const localNotice=mountLocalBookingNotice(document,area,earlyDecember,decemberNotice);
     const availableDates=()=>[...new Set(slots.map(s=>s.start_at.slice(0,10)))].sort();
     const dateLabel=d=>new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));
     function updateDates(){
@@ -109,7 +110,7 @@ async function activate(){
       addressList.replaceChildren();addressLabel.hidden=false;originalAddress.required=true;
       area.replaceChildren();$('#slotId').value='';submit.disabled=true;
       submit.textContent=selectable?pageText(model,'chooseTime'):'Приём заявок пока закрыт';
-      localNotice.hidden=!earlyDecember(select.value);localNotice.textContent=localNotice.hidden?'':decemberNotice;
+      localNotice.update(select.value);
       const matching=slots.filter(s=>s.start_at.startsWith(select.value)&&slotMinutes(s)>=fare.durationMinutes()&&decemberSlotAllowed(s,fare.selectedCity()));
       const allowed=new Set(matching.map(s=>s.id));for(const id of chosen.keys())if(!allowed.has(id)){chosen.delete(id);addressInputs.delete(id);}
       if(!matching.length&&earlyDecember(select.value))area.textContent='Для выбранного города и продолжительности свободного времени нет. Выберите другой город или дату.';
@@ -123,9 +124,11 @@ async function activate(){
         if(selectable){
           element.type='button';element.classList.toggle('selected',chosen.has(slot.id));element.setAttribute('aria-pressed',String(chosen.has(slot.id)));
           element.addEventListener('click',()=>{
-            if(chosen.has(slot.id))chosen.delete(slot.id);
+            const adding=!chosen.has(slot.id);
+            if(!adding)chosen.delete(slot.id);
             else{if(chosen.size>=25){alert('За одну заявку можно выбрать до 25 адресов.');return;}chosen.set(slot.id,slot);}
             element.classList.toggle('selected',chosen.has(slot.id));element.setAttribute('aria-pressed',String(chosen.has(slot.id)));syncVisits();
+            if(adding)localNotice.onTimeSelected(slot.start_at.slice(0,10));
           });
         }else element.title='Интервал открыт для просмотра. Отправка заявки пока выключена.';
         area.append(element);

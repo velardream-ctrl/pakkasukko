@@ -9,6 +9,7 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler,
 Thread(target=server.serve_forever, daemon=True).start()
 engine = sys.argv[1]
 slot = {"id":"slot-browser-test", "start_at":"2099-12-24T10:00", "end_at":"2099-12-24T10:30","status":"open"}
+early_slot = {"id":"slot-local-test","start_at":"2026-12-10T10:00","end_at":"2026-12-10T10:30","status":"open"}
 config = {"bookingsEnabled":True,"turnstileSiteKey":"test", "site":{}, "fares":{"fuel":2.2,"consumption":10,"holidayPercent":50,"km":{"Kitee":0},"routes":{},"prepayments":{"enabled":False}}}
 with sync_playwright() as p:
     browser = getattr(p, engine).launch()
@@ -34,7 +35,7 @@ with sync_playwright() as p:
         def api(r):
             path = r.request.url.split("/api/")[1]
             if path=="public-config":r.fulfill(json=config)
-            elif path=="slots":r.fulfill(json={"slots":[slot] if not sent else []})
+            elif path=="slots":r.fulfill(json={"slots":[early_slot,slot] if not sent else []})
             elif path=="bookings" and r.request.method=="POST":
                 sent.append(r.request.post_data_json)
                 r.fulfill(status=201,json={"id":"test-order","status":"pending","summary":"50 €","receipts":[{"id":"test-order","time":slot["start_at"],"address":"Road 1","summary":"50 €"}]})
@@ -43,7 +44,19 @@ with sync_playwright() as p:
         # Re-register CAPTCHA after the generic API pattern.
         page.route("https://challenges.cloudflare.com/turnstile/v0/api.js*",captcha)
         page.goto(f"http://127.0.0.1:{server.server_port}/",wait_until="domcontentloaded")
+        page.locator("#dateSelect").select_option("2026-12-10")
+        expect(page.locator(".local-booking-notice")).to_be_visible()
         page.get_by_role("button",name="10:00–10:30").click()
+        warning=page.locator("dialog.local-booking-dialog")
+        expect(warning).to_be_visible()
+        expect(warning).to_contain_text("Савонлинна")
+        warning.get_by_role("button",name="Понятно, продолжить").click()
+        expect(warning).to_have_count(0)
+        expect(page.get_by_role("button",name="10:00–10:30")).to_have_attribute("aria-pressed","true")
+        page.locator("#dateSelect").select_option("2099-12-24")
+        expect(page.locator(".local-booking-notice")).to_be_hidden()
+        page.get_by_role("button",name="10:00–10:30").click()
+        expect(warning).to_have_count(0)
         form=page.locator("#bookingForm")
         send=page.locator("#bookingSubmit")
         email=form.locator('input[name="email"]')

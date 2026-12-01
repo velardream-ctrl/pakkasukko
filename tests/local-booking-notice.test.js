@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+import {mountLocalBookingNotice} from '../docs/local-booking-notice.js';
+import {earlyDecember,decemberNotice} from '../docs/december-availability.js';
+test('notice visible for early dates, opens on time selection once per date, not from Dec 24',()=>{
+ const dom=new JSDOM('<div id="slots"></div>');
+ const d=dom.window.document;
+ const proto=dom.window.HTMLDialogElement.prototype;
+ proto.showModal=function(){this.open=true;};proto.close=function(){this.open=false;this.dispatchEvent(new dom.window.Event('close'));};
+ const notice=mountLocalBookingNotice(d,d.querySelector('#slots'),earlyDecember,decemberNotice);
+ notice.update('2026-12-10');assert.equal(d.querySelector('aside').hidden,false);
+ notice.onTimeSelected('2026-12-10');assert.equal(d.querySelector('dialog').open,true);
+ assert.match(d.querySelector('dialog').textContent,/Савонлинна/);
+ d.querySelector('dialog button').click();assert.equal(d.querySelector('dialog'),null);
+ notice.onTimeSelected('2026-12-10');assert.equal(d.querySelector('dialog'),null);
+ notice.update('2026-12-11');notice.onTimeSelected('2026-12-11');assert.equal(d.querySelector('dialog').open,true);d.querySelector('dialog button').click();
+ notice.update('2026-12-24');assert.equal(d.querySelector('aside').hidden,true);notice.onTimeSelected('2026-12-24');assert.equal(d.querySelector('dialog'),null);
+ dom.window.close();
+});
