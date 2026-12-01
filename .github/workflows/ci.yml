@@ -42,4 +42,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python -m pip install playwright==1.56.0
-      - run: python scripts/test-booking-browser.py ${{ matrix.engine }}
+      - run: |
+          export HOME=$(mktemp -d)
+          python scripts/test-booking-browser.py ${{ matrix.engine }}
