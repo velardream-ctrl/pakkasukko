@@ -143,6 +143,14 @@ try{
  const decemberResult=await december.json().catch(()=>null);
  if(!december.ok||!decemberResult?.ok)throw Error('December calendar update failed (HTTP '+december.status+')');
  console.log('December owner calendar: added='+decemberResult.added+', skipped='+decemberResult.skipped+', tariff changed='+decemberResult.tariffChanged);
+ const afterDecember=await owner.request('/api/admin/dashboard');
+ const ownerData=await afterDecember.json();
+ const publicData=await fetch(url+'/api/public-config',{cache:'no-store'}).then(r=>r.json());
+ const publicCalendar=await fetch(url+'/api/slots',{cache:'no-store'}).then(r=>r.json());
+ if(!afterDecember.ok||JSON.stringify(ownerData.fares?.holidayRules)!==JSON.stringify(publicData.fares?.holidayRules))throw Error('Owner and public holiday settings mismatch');
+ if(decemberResult.tariffChanged&&publicData.fares.holidayRules.filter(r=>r.enabled!==false).length!==1)throw Error('Unexpected active holiday rules');
+ if(decemberResult.added>0&&!publicCalendar.slots.some(s=>s.start_at>='2026-12-02'&&s.start_at<'2026-12-24'&&s.status==='open'))throw Error('December calendar not visible');
+ console.log('Verified December calendar and matching admin/public holiday settings.');
  console.log('Owner calendar launch controls ready.');
  console.log('Readiness (no secret values): Turnstile='+booking.turnstileConfigured+', Resend='+booking.emailConfigured+', testEmailSent='+booking.mailTestSent+', liveBookings='+booking.enabled);
  await owner.request('/api/admin/logout',{method:'POST'});

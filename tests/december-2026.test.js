@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {decemberSlots,decemberSlotAllowed,cityEnd} from '../docs/december-availability.js';
-import {nightOnlyFare} from '../src/december-2026.js';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {nightOnlyFare,applyDecember2026} from '../src/december-2026.js';
 import {holidayInfo,defaultFare,validFare} from '../docs/fares.js';
 import {launchHolidayRules} from '../src/competitive-tariffs.js';
 test('December schedule contains 30-minute slots, no dates after 23 December, and safe city-specific cutoffs',()=>{
@@ -26,4 +28,28 @@ test('only existing New Year night is enabled; other rules and base prices prese
  assert.equal(holidayInfo('2026-12-31T22:00',next).percent,50);
  assert.equal(holidayInfo('2027-01-01T02:00',next),null);
  next.holidayRules[0].enabled=true;assert.equal(holidayInfo('2026-12-24T17:30',next).percent,20);
+});
+
+test('one-time calendar migration preserves overlapping intervals, bookings, later dates and owner changes',async()=>{
+ const sql=new DatabaseSync(':memory:');sql.exec(readFileSync(new URL('../schema.sql',import.meta.url),'utf8'));
+ function prepare(query,args=[]){return {bind:(...v)=>prepare(query,v),first:()=>sql.prepare(query).get(...args),run:()=>({meta:{changes:Number(sql.prepare(query).run(...args).changes)}})};}
+ const db={prepare,batch:async statements=>{sql.exec('BEGIN');try{const result=statements.map(s=>s.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ const put=sql.prepare('INSERT INTO slots(id,start_at,end_at,status,note,created_at) VALUES(?,?,?,?,?,?)');
+ put.run('existing','2026-12-02T10:00','2026-12-02T10:30','blocked','owner block','2026-11-30');
+ put.run('later','2026-12-24T17:30','2026-12-24T18:00','reserved','owner booking','2026-11-30');
+ sql.prepare("INSERT INTO bookings(id,slot_id,service,name,phone,city,address,status,created_at) VALUES('booking','later','home','client','12345','Kitee','address','confirmed','2026-11-30')").run();
+ const first=await applyDecember2026(db,'2026-12-01T10:00','2026-12-01T08:00:00Z');
+ assert.equal(first.added,230);assert.equal(first.skipped,1);assert.equal(first.tariffChanged,true);
+ assert.equal(sql.prepare("SELECT note FROM slots WHERE id='existing'").get().note,'owner block');
+ assert.equal(sql.prepare("SELECT status FROM bookings WHERE id='booking'").get().status,'confirmed');
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM slots WHERE start_at>='2026-12-24'").get().n,1);
+ const fare=JSON.parse(sql.prepare("SELECT value FROM booking_settings WHERE key='travel_fare'").get().value);
+ fare.holidayRules[0].enabled=true;
+ sql.prepare("UPDATE booking_settings SET value=? WHERE key='travel_fare'").run(JSON.stringify(fare));
+ sql.prepare("DELETE FROM slots WHERE start_at='2026-12-02T10:30'").run();
+ const again=await applyDecember2026(db,'2026-12-01T10:00','2026-12-01T09:00:00Z');
+ assert.equal(again.added,0);assert.equal(again.tariffChanged,false);
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM slots WHERE start_at='2026-12-02T10:30'").get().n,0);
+ assert.equal(JSON.parse(sql.prepare("SELECT value FROM booking_settings WHERE key='travel_fare'").get().value).holidayRules[0].enabled,true);
+ sql.close();
 });

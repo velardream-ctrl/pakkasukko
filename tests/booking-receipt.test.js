@@ -31,5 +31,5 @@ test('multi-visit receipt preserves payment links and distinct dates',()=>{
 test('responsive holiday styling and cache versions are wired into the site',()=>{
  const css=readFileSync(new URL('../docs/booking-receipt.css',import.meta.url),'utf8');
  const html=readFileSync(new URL('../docs/index.html',import.meta.url),'utf8');
- assert.match(css,/@media\(max-width:560px\)/);assert.match(css,/prefers-reduced-motion/);assert.match(html,/booking-receipt\.css\?v=2/);assert.match(html,/app\.js\?v=80/);
+ assert.match(css,/@media\(max-width:560px\)/);assert.match(css,/prefers-reduced-motion/);assert.match(html,/booking-receipt\.css\?v=2/);assert.ok(Number(html.match(/app\.js\?v=(\d+)/)?.[1])>=80);
 });
