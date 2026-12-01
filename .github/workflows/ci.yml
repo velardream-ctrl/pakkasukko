@@ -31,3 +31,15 @@ jobs:
       - uses: actions/checkout@v4
       - run: python -m pip install playwright==1.56.0
       - run: python scripts/test-snow-browser.py ${{ matrix.engine }}
+
+  booking-browser:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright/python:v1.56.0-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install playwright==1.56.0
+      - run: python scripts/test-booking-browser.py ${{ matrix.engine }}
