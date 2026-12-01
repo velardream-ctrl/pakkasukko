@@ -1,3 +1,4 @@
+import {emailValid,phoneValid} from '../docs/booking-validation.js';
 export const DEFAULT_CONTENT=Object.freeze({
  giftPrice:"от 50 €",homePrice:"от 100 €",eventPrice:"По запросу",
  bio:"Мой путь Деда Мороза начался в 1995 году. За плечами — праздничные представления для детей и взрослых, опыт театральной сцены и выступления в роли главного Деда Мороза Республики Карелия во время работы в театре оперы и балета.",
@@ -18,8 +19,9 @@ export function validateBooking(input,programs=[]){
  email:clean(input?.email,150),city:clean(input?.city,100),address:clean(input?.address,200),message:clean(input?.message,1200),turnstileToken:clean(input?.turnstileToken,2048)};
  if(!/^[\w-]{6,80}$/.test(b.slotId))throw Error('Выберите время.');
  if(!['gift','home','event',...programs].includes(b.service))throw Error('Выберите формат праздника.');
- if(b.name.length<2||b.phone.length<5||b.city.length<2||b.address.length<3)throw Error('Укажите имя, телефон, город и адрес.');
- if(b.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email))throw Error('Неверный email.');
+ if(b.name.length<2||b.city.length<2||b.address.length<3)throw Error('Укажите имя, город и адрес.');
+ if(!phoneValid(b.phone))throw Error('Укажите действительный номер телефона.');
+ if(!emailValid(b.email))throw Error('Укажите действительный email.');
  return b;
 }
 export function csvCell(value){

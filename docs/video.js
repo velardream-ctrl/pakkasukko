@@ -1,5 +1,7 @@
+import {attachBookingValidation,submissionId} from './booking-validation.js?v=1';
 import {serviceCard,deliveryConfig,deliveryNotice,earliestDelivery,helsinkiDay} from './video-service.js';
 const $=id=>document.getElementById(id),form=$('videoForm'),fields=$('videoFields'),send=$('videoSend'),status=$('videoStatus'),date=form.elements.deliveryDate;
+const validateForm=attachBookingValidation(form);
 let token='',widget,busy=false,card,delivery,key='',signature='';
 async function init(){
  try{
@@ -19,9 +21,9 @@ async function init(){
  }catch{status.textContent='Не удалось открыть форму. Попробуйте позже.';}
 }
 form.onsubmit=async e=>{
- e.preventDefault();if(busy||!token||!card)return;date.min=earliestDelivery(helsinkiDay(),delivery.days);if(!form.reportValidity())return;
+ e.preventDefault();if(busy||!card)return;date.min=earliestDelivery(helsinkiDay(),delivery.days);if(!validateForm(status))return;if(!token){status.textContent='Пройдите проверку от спама перед отправкой.';return;}
  const data={...Object.fromEntries(new FormData(form)),service:card.id};delete data.consent;
- const sig=JSON.stringify(data);if(sig!==signature){signature=sig;key=crypto.randomUUID();}
+ const sig=JSON.stringify(data);if(sig!==signature){signature=sig;key=submissionId();}
  busy=true;send.disabled=true;status.textContent='Отправляем заявку…';
  try{const r=await fetch('/api/video-orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,submissionKey:key,turnstileToken:token})});const result=await r.json();if(!r.ok)throw Error(result.error||'Ошибка отправки');form.reset();signature='';status.textContent='Заявка получена! Желаемая дата: '+result.deliveryDate.split('-').reverse().join('.')+'. Дождитесь личного подтверждения по email.';}catch(e){status.textContent=e.message;}finally{busy=false;token='';send.disabled=true;if(widget!==undefined)window.turnstile?.reset(widget);}
 };

@@ -1,3 +1,4 @@
+import {emailValid,phoneValid} from '../docs/booking-validation.js';
 import {applyDecember2026} from './december-2026.js';
 import {decemberSlotAllowed,decemberNotice} from '../docs/december-availability.js';
 import {CalendarLive,calendarMutation,connectCalendar,notifyCalendar} from './calendar-live.js';
@@ -133,7 +134,7 @@ async function api(req,env,ctx,url){
    const previous=await env.DB.prepare('SELECT id,fingerprint,delivery_date FROM video_orders WHERE submission_key=?').bind(key).first();
    if(previous)return same(previous.fingerprint,fingerprint)?reply({id:previous.id,deliveryDate:previous.delivery_date},201):fail('Данные отправки изменились.',409);
    if(!validStamp(delivery+'T00:00')||delivery<earliestDelivery(fiNow().slice(0,10),deliveryMode.days))return fail('Услугу нужно заказать минимум за '+deliveryMode.days+' календарных дн. до получения.');
-   if(name.length<2||!/^\S+@[^\s@]+\.[^\s@]+$/.test(email))return fail('Укажите имя и действительный email.');
+   if(name.length<2||!emailValid(email)||!phoneValid(phone))return fail('Укажите имя, действительный email и телефон.');
    if(!await human(clean(b.turnstileToken,2048),req,env))return fail('Пройдите проверку от спама.',403);
    if(!await rateLimit(req,env,'video-order',5,60))return fail('Слишком много запросов.',429);
    const id=crypto.randomUUID(),price=clean(prices(site,await getContent(env))[card.id]?.label,100)||'По запросу';

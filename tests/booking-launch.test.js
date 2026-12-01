@@ -102,7 +102,7 @@ test('booking saves the chosen pin, freezes the approved price, and refuses stal
  await request('admin/slots',{startAt:'2099-12-24T10:00',minutes:30});
  const slot=sqlite.prepare('SELECT id FROM slots').get();
  const config=await (await request('public-config')).json();
- const body={service:'gift',city:'Tohmajärvi',slotId:slot.id,name:'Test',address:'Road 1',phone:'123456',turnstileToken:'test',group:true,destinationPin:{lat:62.227,lng:30.332}};
+ const body={service:'gift',city:'Tohmajärvi',slotId:slot.id,name:'Test',address:'Road 1',phone:'123456',email:'client@example.test',turnstileToken:'test',group:true,destinationPin:{lat:62.227,lng:30.332}};
  body.quoteToken=JSON.stringify(quote(config.fares,config.services.gift,body.city,true,['2099-12-24T10:00']));
  const original=globalThis.fetch;
  try{
@@ -131,7 +131,7 @@ test('multiple times keep their own addresses, freeze a single trip and produce 
  for(const time of ['10:00','12:00','14:00'])await request('admin/slots',{startAt:'2099-12-24T'+time,minutes:30});
  const [first,second,third]=sqlite.prepare('SELECT id FROM slots ORDER BY start_at').all();
  const config=await (await request('public-config')).json();
- const payload={service:'gift',city:'Tohmajärvi',name:'Test',phone:'123456',turnstileToken:'test',
+ const payload={service:'gift',city:'Tohmajärvi',name:'Test',phone:'123456',email:'client@example.test',turnstileToken:'test',
    visits:[{slotId:second.id,address:'Second 2'},{slotId:first.id,address:'First 1'}]};
  const token=group=>JSON.stringify(quote(config.fares,config.services.gift,payload.city,group,group?['2099-12-24T10:00','2099-12-24T12:00']:['2099-12-24T14:00']));
  const original=globalThis.fetch;
@@ -187,7 +187,7 @@ test('RUN-037: video delivery requires seven days and never reserves a visit slo
  const original=globalThis.fetch;
  try{
  globalThis.fetch=async()=>Response.json({success:true});
- const payload={service:'video-test',name:'Test',email:'client@example.test',message:'Greeting',turnstileToken:'test',submissionKey:crypto.randomUUID()};
+ const payload={service:'video-test',name:'Test',email:'client@example.test',phone:'1234567',message:'Greeting',turnstileToken:'test',submissionKey:crypto.randomUUID()};
  assert.equal((await request('video-orders',{...payload,deliveryDate:helsinkiDay()})).status,400);
  const data={...payload,deliveryDate:earliestDelivery(helsinkiDay())};
  const a=await request('video-orders',data);assert.equal(a.status,201);const {id}=await a.json();
@@ -216,7 +216,7 @@ test('RUN-038: explicit service modes override names and support original cards'
  for(const key of ['enabled','mail_test','mail_received','privacy_confirmed'])sqlite.prepare('INSERT INTO booking_settings VALUES(?,?)').run(key,'true');
  sqlite.prepare('INSERT INTO site_revisions(body,published,created_at) VALUES(?,1,?)').run(JSON.stringify(model),'test');
  const original=globalThis.fetch;try{globalThis.fetch=async()=>Response.json({success:true});
- const data={service:'gift',name:'Test',email:'client@example.test',turnstileToken:'test',submissionKey:crypto.randomUUID()};
+ const data={service:'gift',name:'Test',email:'client@example.test',phone:'1234567',turnstileToken:'test',submissionKey:crypto.randomUUID()};
  assert.equal((await request('video-orders',{...data,deliveryDate:helsinkiDay()})).status,400);
  assert.equal((await request('video-orders',{...data,deliveryDate:earliestDelivery(helsinkiDay(),2)})).status,201);
  assert.equal((await request('video-orders',{...data,service:'video',submissionKey:crypto.randomUUID(),deliveryDate:earliestDelivery(helsinkiDay(),7)})).status,409);
@@ -266,7 +266,7 @@ test('owner-set performer rates persist; quotes are server-priced and require a 
  assert.equal((await request('admin/slots',{startAt:'2099-12-26T11:00',minutes:60})).status,201);
  const [short,long]=sqlite.prepare('SELECT id,start_at FROM slots ORDER BY start_at').all();
  const choice=performanceChoice(config.fares,'home',60,'duo');
- const baseBody={service:'home',city:'Kitee',name:'Test',address:'Road 1',phone:'123456',turnstileToken:'test',
+ const baseBody={service:'home',city:'Kitee',name:'Test',address:'Road 1',phone:'123456',email:'client@example.test',turnstileToken:'test',
   performanceMinutes:60,performerCast:'duo'};
  const token=(slot,performance=choice)=>JSON.stringify(quote(config.fares,config.services.home,'Kitee',false,[slot.start_at],performance));
  const original=globalThis.fetch;
@@ -297,7 +297,7 @@ test('advance invoice reserves a slot, bank confirmation is manual, final quote 
  await request('admin/slots',{startAt:'2099-12-21T18:00',minutes:30});
  const slot=sqlite.prepare('SELECT id FROM slots').get();
  const config=await (await request('public-config')).json();
- const input={service:'home',city:'Joensuu',slotId:slot.id,name:'Семья',address:'Winter street 1',phone:'1234567',
+ const input={service:'home',city:'Joensuu',slotId:slot.id,name:'Семья',address:'Winter street 1',phone:'1234567',email:'client@example.test',
   turnstileToken:'abc',prepaymentTerms:'accepted',quoteToken:JSON.stringify(quote(config.fares,config.services.home,'Joensuu',false,['2099-12-21T18:00']))};
  const original=globalThis.fetch;
  try{
@@ -404,7 +404,7 @@ test('owner issues a gift and it is redeemed atomically with a free booking',asy
  const slots=sqlite.prepare('SELECT id,start_at FROM slots ORDER BY start_at').all();
  const config=await (await request('public-config')).json();
  const payload=slot=>({
-  service:'gift',city:'Tohmajärvi',slotId:slot.id,name:'Test',address:'Road 1',phone:'123456',
+  service:'gift',city:'Tohmajärvi',slotId:slot.id,name:'Test',address:'Road 1',phone:'123456',email:'client@example.test',
   turnstileToken:'test',giftCode:code,giftDiscount:5880,
   quoteToken:JSON.stringify(quote(config.fares,config.services.gift,'Tohmajärvi',false,[slot.start_at]))
  });

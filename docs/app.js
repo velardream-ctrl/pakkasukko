@@ -1,3 +1,4 @@
+import {attachBookingValidation,submissionId} from './booking-validation.js?v=1';
 import {earlyDecember,decemberSlotAllowed,decemberNotice} from './december-availability.js?v=1';
 import {deliveryConfig,deliveryLink} from './video-service.js';
 import {mountFares} from './fare-form.js?v=75';
@@ -54,6 +55,7 @@ async function activate(){
     const paymentNotice=document.createElement('p');paymentNotice.className='privacy-note';paymentNotice.setAttribute('aria-live','polite');$('#bookingMode').after(paymentNotice);
     const updatePaymentNotice=()=>{const mode=bookingPaymentMode(config.fares?.prepayments||defaultFare.prepayments);paymentNotice.textContent=mode==='none'?'Бронирование без предоплаты. Дождитесь подтверждения заявки.':mode==='stripe'?'Для бронирования предусмотрена онлайн-предоплата после согласования.':config.fares?.prepayments?.automaticBank?'Для бронирования с известной стоимостью счёт предоплаты откроется сразу.':'Для бронирования предусмотрена предоплата банковским переводом после согласования.';};updatePaymentNotice();
     const select=$('#dateSelect'),area=$('#slots'),form=$('#bookingForm'),submit=$('#bookingSubmit');
+    const validateForm=attachBookingValidation(form);
     if(!visitOption){$('#bookingMode').textContent='Все услуги заказываются по дате получения. Выберите нужную карточку выше.';form.hidden=true;select.hidden=true;area.hidden=true;return;}
     // Keep the calculator available even while the booking calendar is closed.
     $('#bookingFields').disabled=false;
@@ -173,15 +175,32 @@ async function activate(){
     if(!selectable)return;
     const privacyNote=document.querySelector('#booking .booking-copy .privacy-note');
     if(privacyNote)privacyNote.hidden=true;
-    const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.async=true;script.onload=()=>{window.turnstile?.render('#captcha',{sitekey:config.turnstileSiteKey,callback:(token)=>{form.dataset.captcha=token;},'expired-callback':()=>{form.dataset.captcha='';}});};document.head.append(script);
-    form.addEventListener('submit',async e=>{e.preventDefault();if(submitting)return;const out=$('#bookingMessage');out.textContent='';if(!form.reportValidity())return;
+    const captchaBox=$('#captcha'),captchaStatus=document.createElement('p'),retryCaptcha=document.createElement('button');captchaStatus.setAttribute('role','status');retryCaptcha.type='button';retryCaptcha.textContent='Повторить проверку';retryCaptcha.hidden=true;captchaBox.after(captchaStatus,retryCaptcha);
+    let captchaWidget, captchaScript;
+    const captchaFailure=message=>{form.dataset.captcha='';captchaStatus.textContent=message;retryCaptcha.hidden=false;};
+    function loadCaptcha(){
+      retryCaptcha.hidden=true;captchaStatus.textContent='Загрузка проверки от спама…';
+      if(window.turnstile?.render){
+        try{
+          if(captchaWidget!==undefined)window.turnstile.remove(captchaWidget);
+          captchaWidget=window.turnstile.render(captchaBox,{sitekey:config.turnstileSiteKey,size:'flexible',callback:token=>{form.dataset.captcha=token;captchaStatus.textContent='';retryCaptcha.hidden=true;},'expired-callback':()=>captchaFailure('Проверка истекла. Повторите её.'),'error-callback':()=>captchaFailure('Проверка от спама не удалась. Повторите попытку.'),'timeout-callback':()=>captchaFailure('Время проверки истекло. Повторите попытку.')});
+        }catch{captchaFailure('Не удалось запустить проверку от спама.');}
+        return;
+      }
+      captchaScript?.remove();captchaScript=document.createElement('script');captchaScript.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';captchaScript.async=true;
+      captchaScript.onload=()=>{if(window.turnstile?.render)loadCaptcha();else captchaFailure('Защита не загрузилась.');};
+      captchaScript.onerror=()=>captchaFailure('Не удалось загрузить защиту. Проверьте соединение или блокировку содержимого и повторите.');
+      document.head.append(captchaScript);
+    }
+    retryCaptcha.addEventListener('click',loadCaptcha);loadCaptcha();
+    form.addEventListener('submit',async e=>{e.preventDefault();if(submitting)return;const out=$('#bookingMessage');out.textContent='';if(!validateForm(out))return;
       if(!form.dataset.captcha){out.textContent='Заявка ещё не отправлена. '+pageText(model,'captcha');out.scrollIntoView({block:'center'});return;}
-      const pricing=fare.payload();if(!form.reportValidity())return;
+      const pricing=fare.payload();if(!validateForm(out))return;
       const fd=new FormData(form);const payload={...Object.fromEntries(fd.entries()),...pricing};payload.visits=[...chosen.values()].sort((a,b)=>a.start_at.localeCompare(b.start_at)).map(s=>({slotId:s.id,address:addressInputs.get(s.id)||''}));delete payload.consent;
       const signature=JSON.stringify(payload);
-      if(signature!==previousSelection){submissionKey=crypto.randomUUID();previousSelection=signature;}
+      if(signature!==previousSelection){submissionKey=submissionId();previousSelection=signature;}
       payload.submissionKey=submissionKey;payload.turnstileToken=form.dataset.captcha;submitting=true;submit.disabled=true;submit.textContent=pageText(model,'sending');
-      try{const r=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const res=await r.json();if(!r.ok){if(res.fares){Object.assign(config,{fares:res.fares,services:res.services});fare.update();redraw();updatePaymentNotice();}throw Error(res.error||pageText(model,'error'));}previousSelection='';const advances=(res.receipts||[]).filter(v=>v.paymentUrl);const bookedIds=new Set(payload.visits.map(v=>v.slotId));slots=slots.filter(s=>!bookedIds.has(s.id));out.textContent=(advances.length?'Время временно зарезервировано. Оплатите счета по ссылкам ниже.':pageText(model,'success'))+' '+res.summary;for(const visit of res.receipts||[]){const link=document.createElement('a');link.href=visit.paymentUrl||'./trip.html#'+visit.id;link.textContent=(visit.paymentUrl?'Оплатить предоплату за визит ':'Расчёт по визиту ')+visit.time.replace('T',' ');out.append(document.createElement('br'),link);}try{showBookingReceipt(res,form.elements.service.selectedOptions[0]?.textContent||'Поздравление Деда Мороза',payload.city);}catch(e){alert('Заявка принята! Ожидайте согласования. Подробности указаны под формой.');}form.reset();$('#slotId').value='';updateDates();$('#dateSelect').dispatchEvent(new Event('change'));window.turnstile?.reset();form.dataset.captcha='';}catch(err){out.textContent='Не удалось подтвердить отправку заявки: '+err.message;out.scrollIntoView({block:'center'});window.turnstile?.reset();form.dataset.captcha='';submit.disabled=!chosen.size;submit.textContent=pageText(model,'retry');}finally{submitting=false;void refreshSlots();}
+      try{const r=await fetch('/api/bookings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const res=await r.json();if(!r.ok){if(res.fares){Object.assign(config,{fares:res.fares,services:res.services});fare.update();redraw();updatePaymentNotice();}throw Error(res.error||pageText(model,'error'));}previousSelection='';const advances=(res.receipts||[]).filter(v=>v.paymentUrl);const bookedIds=new Set(payload.visits.map(v=>v.slotId));slots=slots.filter(s=>!bookedIds.has(s.id));out.textContent=(advances.length?'Время временно зарезервировано. Оплатите счета по ссылкам ниже.':pageText(model,'success'))+' '+res.summary;for(const visit of res.receipts||[]){const link=document.createElement('a');link.href=visit.paymentUrl||'./trip.html#'+visit.id;link.textContent=(visit.paymentUrl?'Оплатить предоплату за визит ':'Расчёт по визиту ')+visit.time.replace('T',' ');out.append(document.createElement('br'),link);}try{showBookingReceipt(res,form.elements.service.selectedOptions[0]?.textContent||'Поздравление Деда Мороза',payload.city);}catch(e){alert('Заявка принята! Ожидайте согласования. Подробности указаны под формой.');}form.reset();$('#slotId').value='';updateDates();$('#dateSelect').dispatchEvent(new Event('change'));if(captchaWidget!==undefined)window.turnstile?.reset(captchaWidget);form.dataset.captcha='';}catch(err){out.textContent='Не удалось подтвердить отправку заявки: '+err.message;out.scrollIntoView({block:'center'});if(captchaWidget!==undefined)window.turnstile?.reset(captchaWidget);form.dataset.captcha='';submit.disabled=!chosen.size;submit.textContent=pageText(model,'retry');}finally{submitting=false;void refreshSlots();}
     });
   }catch(error){console.warn('Pakkasukko API not ready',error.message);}
 }

@@ -24,7 +24,7 @@
 <link rel="icon" href="./assets/pakkasukko-medallion.png"><link rel="apple-touch-icon" href="./assets/pakkasukko-medallion.png">
 <title>PAKKASUKKO · Дед Мороз, которого ждут</title>
 <link rel="preconnect" href="https://images.unsplash.com"><link rel="stylesheet" href="./style.css?v=75">
-<link rel="stylesheet" href="./spatial-gallery.css?v=6"><link rel="stylesheet" href="./form-fit.css?v=39"><link rel="stylesheet" href="./booking-receipt.css?v=2"></head><body>
+<link rel="stylesheet" href="./spatial-gallery.css?v=6"><link rel="stylesheet" href="./form-fit.css?v=40"><link rel="stylesheet" href="./booking-receipt.css?v=2"></head><body>
 <canvas class="snow" aria-hidden="true" hidden></canvas>
 <header class="header"><div class="container nav-row">
 <a href="#top" class="brand" aria-label="Pakkasukko, главная"><img class="owner-logo" src="./assets/pakkasukko-medallion.png" width="40" height="40" alt=""><span class="brand-flake" hidden aria-hidden="true">✧</span><span class="brand-name">PAKKASUKKO</span><small>Дед Мороз из зимней сказки</small></a>
@@ -75,9 +75,9 @@
 <form id="bookingForm" class="booking-form" novalidate><fieldset id="bookingFields" disabled>
 <input type="hidden" name="slotId" id="slotId">
 <label>Формат праздника<select id="service" name="service" required><option value="gift">Поздравление с подарком · от 40 €</option><option value="home" selected>Домашняя программа · от 60 €</option><option value="event">Корпоратив / утренник / дискотека</option></select></label>
-<div class="form-row"><label>Как к вам обращаться<input name="name" autocomplete="name" maxlength="100" required placeholder="Имя"></label><label>Телефон<input name="phone" autocomplete="tel" maxlength="40" required placeholder="+358 ..."></label></div>
+<div class="form-row"><label>Как к вам обращаться<input name="name" autocomplete="name" maxlength="100" required placeholder="Имя"></label><label>Телефон *<input name="phone" type="tel" autocomplete="tel" minlength="5" maxlength="40" required placeholder="+358 ..."></label></div>
 <div class="form-row"><label>Город<input name="city" maxlength="100" required placeholder="Kitee"></label><label>Адрес праздника<input name="address" maxlength="200" required placeholder="Улица и дом"></label></div>
-<label>Ваш email (необязательно)<input name="email" type="email" autocomplete="email" maxlength="150" placeholder="name@example.com"></label>
+<label>Ваш email *<input name="email" type="email" autocomplete="email" required maxlength="150" placeholder="name@example.com"></label>
 <label>Что вы задумали?<textarea name="message" rows="3" maxlength="1200" placeholder="Возраст детей, количество гостей, пожелания..."></textarea></label>
 <div id="captcha"></div>
 <label class="consent"><input type="checkbox" name="consent" required> Я ознакомился(-ась) с <a href="./privacy.html">информацией об обработке данных</a> и согласен(-на) отправить заявку для связи по поводу праздника.</label>
@@ -88,4 +88,4 @@
 <section class="privacy section" id="privacy"><div class="container"><p class="section-kicker">ВАШЕ ДОВЕРИЕ — НАША ЦЕННОСТЬ</p><h2>Конфиденциальность</h2><p>Дед Мороз Pakkasukko соблюдает конфиденциальность во время семейных и корпоративных праздников, уважает частную жизнь гостей и не разглашает личные сведения без соответствующего разрешения, кроме случаев, предусмотренных законом.</p><a class="privacy-policy-link" href="./privacy.html">Подробнее о конфиденциальности и защите данных ↗</a></div></section>
 </main>
 <footer><div class="container footer-grid"><div><a class="brand" href="#top"><img class="owner-logo" src="./assets/pakkasukko-medallion.png" width="40" height="40" alt=""><span class="brand-flake" hidden aria-hidden="true">✧</span> PAKKASUKKO</a><p>Пусть сказка заглянет в каждый дом.</p></div><div>Русскоязычный Дед Мороз в Северной Карелии<br><a href="#booking">Бронирование</a> · <a href="./contact.html">Контакты</a></div></div><div class="container footer-bottom"><span>© <span id="year">2026</span> Pakkasukko</span><span>Главный портрет — художественная композиция по фотографиям владельца в собственном костюме · <a href="https://unsplash.com/photos/a-man-dressed-as-santa-claus-with-a-white-beard-xbT9mL3SKFM" rel="noopener noreferrer">Фото: Tim Mossholder / Unsplash</a></span></div><div class="container"><p id="provider-details">Услуги оказывает Илья Дмитриев, предприниматель Karjalas (toiminimi). Y-tunnus 3445587-1.</p><div class="footer-share" id="footerShare" hidden><button type="button" id="shareSite">Поделиться сайтом</button><label id="shareCopy" hidden>Ссылка на сайт <input type="url" readonly></label><span id="shareStatus" role="status"></span></div></div></footer>
-<script type="module" src="./app.js?v=81"></script><script type="module" src="./share-site.js"></script><script type="module" src="./music.js?v=44"></script></body></html>
+<script type="module" src="./app.js?v=82"></script><script type="module" src="./share-site.js"></script><script type="module" src="./music.js?v=44"></script></body></html>
