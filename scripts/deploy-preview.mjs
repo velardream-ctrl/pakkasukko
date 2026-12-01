@@ -139,6 +139,10 @@ try{
   if(parts&&JSON.stringify(parts.map(p=>[p.text,p.color,p.font]))!==JSON.stringify([['Не просто вручить подарок,','ink','normal'],['а подарить воспоминания.','gold','italic']]))throw Error('Intro copy verification failed');
  }
  console.log('Intro copy migration: '+(copyResult.alreadyApplied?'already applied':'applied and verified'));
+ const december=await owner.request('/api/admin/slots/december-2026',{method:'POST',body:'{}'});
+ const decemberResult=await december.json().catch(()=>null);
+ if(!december.ok||!decemberResult?.ok)throw Error('December calendar update failed (HTTP '+december.status+')');
+ console.log('December owner calendar: added='+decemberResult.added+', skipped='+decemberResult.skipped+', tariff changed='+decemberResult.tariffChanged);
  console.log('Owner calendar launch controls ready.');
  console.log('Readiness (no secret values): Turnstile='+booking.turnstileConfigured+', Resend='+booking.emailConfigured+', testEmailSent='+booking.mailTestSent+', liveBookings='+booking.enabled);
  await owner.request('/api/admin/logout',{method:'POST'});

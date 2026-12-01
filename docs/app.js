@@ -1,6 +1,7 @@
+import {earlyDecember,decemberSlotAllowed,decemberNotice} from './december-availability.js?v=1';
 import {deliveryConfig,deliveryLink} from './video-service.js';
-import {mountFares} from './fare-form.js?v=74';
-import {holidayInfo,bookingPaymentMode,defaultFare} from './fares.js?v=71';
+import {mountFares} from './fare-form.js?v=75';
+import {holidayInfo,bookingPaymentMode,defaultFare} from './fares.js?v=75';
 import {fitTagline} from './tagline.js';
 import {applyGiftWorkshop,pageText,initial,bindPage,renderPage,deviceFor} from './site.js?v=76';
 import {showBookingReceipt} from './booking-receipt.js?v=2';
@@ -70,6 +71,7 @@ async function activate(){
       area.textContent='Свободные интервалы пока недоступны для просмотра.';
       return;
     }
+    const localNotice=document.createElement('p');localNotice.className='privacy-note';localNotice.setAttribute('role','status');localNotice.style.cssText='padding:12px;border:1px solid #cda86b;border-radius:10px;background:#fff2d6;color:#62421b;font-weight:650;';localNotice.hidden=true;select.after(localNotice);
     const availableDates=()=>[...new Set(slots.map(s=>s.start_at.slice(0,10)))].sort();
     const dateLabel=d=>new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));
     function updateDates(){
@@ -105,9 +107,11 @@ async function activate(){
       addressList.replaceChildren();addressLabel.hidden=false;originalAddress.required=true;
       area.replaceChildren();$('#slotId').value='';submit.disabled=true;
       submit.textContent=selectable?pageText(model,'chooseTime'):'Приём заявок пока закрыт';
-      const matching=slots.filter(s=>s.start_at.startsWith(select.value)&&slotMinutes(s)>=fare.durationMinutes());
+      localNotice.hidden=!earlyDecember(select.value);localNotice.textContent=localNotice.hidden?'':decemberNotice;
+      const matching=slots.filter(s=>s.start_at.startsWith(select.value)&&slotMinutes(s)>=fare.durationMinutes()&&decemberSlotAllowed(s,fare.selectedCity()));
       const allowed=new Set(matching.map(s=>s.id));for(const id of chosen.keys())if(!allowed.has(id)){chosen.delete(id);addressInputs.delete(id);}
-      if(!matching.length)area.textContent=slots.length?'На выбранную продолжительность свободных интервалов нет. Выберите другой день или продолжительность.':'Свободных интервалов сейчас нет. Расписание обновляется автоматически.';
+      if(!matching.length&&earlyDecember(select.value))area.textContent='Для выбранного города и продолжительности свободного времени нет. Выберите другой город или дату.';
+      else if(!matching.length)area.textContent=slots.length?'На выбранную продолжительность свободных интервалов нет. Выберите другой день или продолжительность.':'Свободных интервалов сейчас нет. Расписание обновляется автоматически.';
       for(const slot of matching){
         const element=document.createElement(selectable?'button':'span');
         element.className=selectable?'slot':'slot slot-readonly';

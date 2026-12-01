@@ -24,7 +24,7 @@ function holidayWindow(rule){
 }
 export function validHolidayRule(rule){
  return Boolean(holidayWindow(rule))&&typeof rule.name==='string'&&rule.name.length>=1&&rule.name.length<=80&&rule.name===rule.name.trim()
-   &&Number.isInteger(rule.percent)&&rule.percent>=0&&rule.percent<=300;
+   &&(rule.enabled===undefined||typeof rule.enabled==='boolean')&&Number.isInteger(rule.percent)&&rule.percent>=0&&rule.percent<=300;
 }
 export const defaultFare={fuel:2.20,consumption:10,holidayPercent:50,km:{Kitee:0,Puhos:15,'Tohmajärvi':20,Joensuu:67},routes:{},prepayments:{enabled:true,dueDays:14,defaultRule:{mode:'fixed',percent:0,amount:5000},rules:{}}};
 // Rates are stored in integer cents. An empty price means that artist combination
@@ -143,7 +143,7 @@ export function holidayInfo(startAt,fare=defaultFare){
  if(point===null)return null;
  let best=null;
  for(const rule of holidayRules(fare)){
-   if(!validHolidayRule(rule))continue;
+   if(rule.enabled===false||!validHolidayRule(rule))continue;
    const {start,end}=holidayWindow(rule);
    if((point>=start&&point<end)||(point+YEAR_MINUTES>=start&&point+YEAR_MINUTES<end)){
      if(!best||rule.percent>best.percent)best={name:rule.name,percent:rule.percent};

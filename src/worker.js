@@ -1,3 +1,5 @@
+import {applyDecember2026} from './december-2026.js';
+import {decemberSlotAllowed,decemberNotice} from '../docs/december-availability.js';
 import {CalendarLive,calendarMutation,connectCalendar,notifyCalendar} from './calendar-live.js';
 export {CalendarLive};
 import {availableGiftCode,giftAdmin} from './gift-codes.js';
@@ -119,7 +121,7 @@ async function api(req,env,ctx,url){
   if(!await rateLimit(req,env,'distance',10,60))return fail('Слишком много запросов.',429);
   return reply(await lookupDistance(env,city,await fareSettings(env),await distanceSettings(env),fetch,pin||null));
  }
- if(path==='/api/slots'&&method==='GET'){if(!env.DB)return reply({slots:[],timezone:'Europe/Helsinki'});await expireBankHolds(env.DB);const s=await env.DB.prepare(`SELECT id,start_at,end_at,CASE WHEN status='open' AND EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.slot_id=slots.id AND b.status IN('pending','confirmed') AND d.final_status IS NULL) THEN 'reserved' ELSE status END AS status FROM slots WHERE start_at>=? ORDER BY start_at LIMIT 500`).bind(fiNow().slice(0,10)+'T00:00').all();return reply({slots:s.results||[],timezone:'Europe/Helsinki'});}
+ if(path==='/api/slots'&&method==='GET'){if(!env.DB)return reply({slots:[],timezone:'Europe/Helsinki'});await expireBankHolds(env.DB);const s=await env.DB.prepare(`SELECT id,start_at,end_at,CASE WHEN status='open' AND EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.slot_id=slots.id AND b.status IN('pending','confirmed') AND d.final_status IS NULL) THEN 'reserved' ELSE status END AS status FROM slots WHERE start_at>=? ORDER BY start_at LIMIT 1500`).bind(fiNow().slice(0,10)+'T00:00').all();return reply({slots:s.results||[],timezone:'Europe/Helsinki'});}
  if(path==='/api/video-orders'&&method==='POST'){
    if(!(await bookingState(env)).enabled)return fail('Приём заявок пока не включён.',503);
    const b=await parse(req),site=await published(env),card=serviceCard(site,b.service),deliveryMode=deliveryConfig(site,b.service);
@@ -181,6 +183,7 @@ async function api(req,env,ctx,url){
    const placeholders=orders.map(()=>'?').join(',');
    const {results:slots}=await env.DB.prepare('SELECT * FROM slots WHERE NOT EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.slot_id=slots.id AND b.status IN(\'pending\',\'confirmed\') AND d.final_status IS NULL) AND id IN ('+placeholders+') ORDER BY start_at').bind(...orders.map(o=>o.slotId)).all();
    if(slots.length!==orders.length||slots.some(s=>s.status!=='open'||s.start_at<=fiNow()||s.start_at.slice(0,10)!==slots[0].start_at.slice(0,10)))return fail('Один из интервалов недоступен. Выберите свободное время в один день.',409);
+   if(slots.some(s=>!decemberSlotAllowed(s,b.city)))return fail(decemberNotice+' Выберите другой город или время.',409);
    // Artist prices are read only from persisted tariffs, never from the browser.
    const programRates=performanceRows(fares,serviceId);
    const wantsPerformance=input.performanceMinutes!==undefined||input.performerCast!==undefined;
@@ -334,6 +337,7 @@ async function api(req,env,ctx,url){
    return reply({fares:await fareSettings(env),slots:slots.results||[],bookings:bookings.results||[],messages:messages.results||[],content:await getContent(env)});
  }
  if(path==='/api/admin/content'&&method==='POST'){const value=normalizeContent(await parse(req));await env.DB.prepare("INSERT INTO content(key,value) VALUES('site',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(value)).run();return reply({ok:true,content:value});}
+ if(path==='/api/admin/slots/december-2026'&&method==='POST')return reply(await applyDecember2026(env.DB,fiNow(),now()));
  if(path==='/api/admin/slots'&&method==='POST'){
    const b=await parse(req),start=clean(b.startAt,16),minutes=Number(b.minutes),status=b.status==='blocked'?'blocked':'open';
    if(!validStamp(start)||!Number.isInteger(minutes)||minutes<15||minutes>480||start<=fiNow())return fail('Проверьте дату и длительность.');

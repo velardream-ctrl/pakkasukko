@@ -7,7 +7,7 @@ import {sellerForm,invoiceControls} from './billing-panel.js';
 import {prepaymentControls} from './prepayment-panel.js?v=65';
 import {applyBrand} from './site.js';
 import {musicAdmin} from './music-admin.js';
-import {holidayRules,validFare,validHolidayRule,bookingPaymentMode} from './fares.js?v=68';
+import {holidayRules,validFare,validHolidayRule,bookingPaymentMode} from './fares.js?v=75';
 import {nextAnnualISO,endAnnualISO,isoToAnnual,compareHolidayRules,shiftEndForNewStart} from './holiday-calendar.js?v=59';
 import {renderVideoOrders} from './video-admin.js';
 import {moveControls,slotControls} from './reschedule-panel.js';
@@ -276,9 +276,10 @@ function appendHolidayRule(rule={}){
   previousStartISO=fields.startDate.value;
  });
  item.append(grid);
+ const toggleLabel=el('label','Праздничная надбавка включена','performance-toggle'),enabled=el('input');enabled.type='checkbox';enabled.checked=rule.enabled!==false;toggleLabel.prepend(enabled);item.append(toggleLabel);
  const preview=el('p',undefined,'muted');
- const sample=()=>{const percent=fields.percent.valueAsNumber;preview.textContent=Number.isInteger(percent)&&percent>=0?'Пример: программа 100 € → '+(100*(1+percent/100)).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' €':'Проверьте процент надбавки';};
- fields.percent.oninput=sample;sample();item.append(preview);
+ const sample=()=>{const percent=fields.percent.valueAsNumber;preview.textContent=!enabled.checked?'Отключено · действует обычная цена':Number.isInteger(percent)&&percent>=0?'Пример: программа 100 € → '+(100*(1+percent/100)).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' €':'Проверьте процент надбавки';};
+ fields.percent.oninput=sample;enabled.addEventListener('change',sample);sample();item.append(preview);
  const rowWarning=el('p',undefined,'holiday-row-error');rowWarning.hidden=true;rowWarning.setAttribute('role','alert');item.append(rowWarning);
  item.showIssue=message=>{rowWarning.textContent=message;rowWarning.hidden=!message;item.classList.toggle('holiday-invalid',Boolean(message));};
  item.addEventListener('input',()=>{item.showIssue('');holidayFeedback('Есть несохранённые изменения. Нажмите «Сохранить праздничные интервалы».');});
@@ -288,7 +289,7 @@ function appendHolidayRule(rule={}){
  item.readHoliday=()=>({
   name:fields.name.value.trim(),startDate:isoToAnnual(fields.startDate.value),
   startTime:fields.startTime.value,endDate:isoToAnnual(fields.endDate.value),
-  endTime:fields.endTime.value,percent:fields.percent.valueAsNumber
+  endTime:fields.endTime.value,percent:fields.percent.valueAsNumber,enabled:enabled.checked
  });
  $('holidayRows').append(item);
  return fields.name;

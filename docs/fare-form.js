@@ -1,6 +1,6 @@
 import {discountVisit} from './gift-codes.js';
 import {approvedCity,cityKey,mapsLink,validCityQuery,fuelEstimate,distanceDefaults,validPin} from './city-distance.js';
-import {defaultFare,prices,quote,describe,euros,visitQuote,performanceRows,performanceChoice,prepaymentForVisit,bookingPaymentMode} from './fares.js?v=74';
+import {defaultFare,prices,quote,describe,euros,visitQuote,performanceRows,performanceChoice,prepaymentForVisit,bookingPaymentMode} from './fares.js?v=75';
 import {routeCities} from './route-cities.js';
 export function mountFares(form,config){
   const service=form.elements.service,input=form.elements.city;
@@ -157,8 +157,9 @@ export function mountFares(form,config){
   }
   for(const control of [select,service,input])control.addEventListener('input',update);
   service.addEventListener('change',()=>{update();onSelectionChange();});
+  for(const control of [select,input]){control.addEventListener('input',()=>onSelectionChange());control.addEventListener('change',()=>{update();onSelectionChange();});}
   for(const control of [durationSelect,castSelect])control.addEventListener('change',()=>{update();onSelectionChange();});
   form.addEventListener('reset',()=>{clearMap();resetGift();giftInput.value='';queueMicrotask(update);});
   update();
-  return {note,castTitle,update,bindAddress(read,write){readAddress=read;writeAddress=write;},addressChanged(){if(!mapBox.hidden||estimate){clearMap();update();}},onSelectionChange(fn){onSelectionChange=fn;},durationMinutes(){return selectedPerformance?.minutes||0;},setCount(n){count=Math.max(1,n);selectedSlots=[];update();},setSlots(slots){const next=[...(slots||[])].sort((a,b)=>a.start_at.localeCompare(b.start_at));if(selectedSlots.length&&JSON.stringify(selectedSlots.map(s=>s.id))!==JSON.stringify(next.map(s=>s.id)))clearMap();selectedSlots=next;count=Math.max(1,selectedSlots.length);update();},payload(){update();return {city:current.city,...(gift&&priceVisit(0).discount?{giftCode:gift.code,giftDiscount:priceVisit(0).discount}:{}),...(pin&&validPin(pin)&&count===1&&!current.remote?{destinationPin:pin}:{}),group:count>1,quoteToken:JSON.stringify(current),paymentMethod:bookingPaymentMode((config.fares||defaultFare).prepayments||defaultFare.prepayments),paymentQuote:JSON.stringify(Array.from({length:count},(_,i)=>prepaymentForVisit(config.fares||defaultFare,priceVisit(i)))),...(selectedPerformance?{performanceMinutes:selectedPerformance.minutes,performerCast:selectedPerformance.cast}:{})};}};
+  return {note,castTitle,update,selectedCity,bindAddress(read,write){readAddress=read;writeAddress=write;},addressChanged(){if(!mapBox.hidden||estimate){clearMap();update();}},onSelectionChange(fn){onSelectionChange=fn;},durationMinutes(){return selectedPerformance?.minutes||0;},setCount(n){count=Math.max(1,n);selectedSlots=[];update();},setSlots(slots){const next=[...(slots||[])].sort((a,b)=>a.start_at.localeCompare(b.start_at));if(selectedSlots.length&&JSON.stringify(selectedSlots.map(s=>s.id))!==JSON.stringify(next.map(s=>s.id)))clearMap();selectedSlots=next;count=Math.max(1,selectedSlots.length);update();},payload(){update();return {city:current.city,...(gift&&priceVisit(0).discount?{giftCode:gift.code,giftDiscount:priceVisit(0).discount}:{}),...(pin&&validPin(pin)&&count===1&&!current.remote?{destinationPin:pin}:{}),group:count>1,quoteToken:JSON.stringify(current),paymentMethod:bookingPaymentMode((config.fares||defaultFare).prepayments||defaultFare.prepayments),paymentQuote:JSON.stringify(Array.from({length:count},(_,i)=>prepaymentForVisit(config.fares||defaultFare,priceVisit(i)))),...(selectedPerformance?{performanceMinutes:selectedPerformance.minutes,performerCast:selectedPerformance.cast}:{})};}};
 }
