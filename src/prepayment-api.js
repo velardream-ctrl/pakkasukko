@@ -1,3 +1,4 @@
+import {santaLetterEmail} from './santa-letter.js';
 import {expireBankHolds} from './automatic-advance.js';
 import {invoiceView} from './invoice-view.js';
 import {invoiceService} from '../docs/invoice-service.js';
@@ -66,12 +67,12 @@ export async function prepaymentsAPI(req,env,path,reply){
   const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{
    Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json',
    'Idempotency-Key':'pakkasukko-advance-'+old.number
-  },body:JSON.stringify({from:env.FROM_EMAIL,to:[email],
+  },body:JSON.stringify(await santaLetterEmail(env,url.origin,{from:env.FROM_EMAIL,to:[email],
    subject:'Pakkasukko · Ennakkomaksu / Предоплата '+number,
    text:'Здравствуйте! По согласованному заказу Pakkasukko выставлен авансовый счёт '+number+
     ' на '+(old.amount/100).toFixed(2)+' €. Оплатите до '+old.due_date+
     '. Время визита зарезервировано до оплаты. Аванс войдёт в окончательную стоимость. Условия отмены: '+url.origin+'/prepayment.html',
-   attachments:[{filename:'Pakkasukko-ennakko-'+old.number+'.pdf',content:base64(bytes)}]})});
+   attachments:[{filename:'Pakkasukko-ennakko-'+old.number+'.pdf',content:base64(bytes)}]}))});
   if(!response.ok)return fail(reply,'Почтовый сервис не принял письмо. Повторите попытку.',502);
   await db.prepare('UPDATE prepayment_requests SET sent_at=? WHERE booking_id=? AND sent_at IS NULL').bind(new Date().toISOString(),id).run();
   return reply({ok:true});
@@ -97,7 +98,7 @@ export async function prepaymentsAPI(req,env,path,reply){
   ]);}catch{return fail(reply,'Ошибка записи оплаты.',409);}
   const row=await db.prepare(select).bind(id).first();
   const confirmed=row.booking_status==='confirmed'&&!row.final_status;
-  if(document.automatic&&row.paid_at===stamp&&confirmed&&validEmail(row.email||'')&&env.RESEND_API_KEY&&env.FROM_EMAIL){try{const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'pakkasukko-paid-'+old.number},body:JSON.stringify({from:env.FROM_EMAIL,to:[row.email],subject:'Pakkasukko · бронирование подтверждено',text:'Предоплата по счёту '+number+' получена. Ваш визит подтверждён: '+row.start_at.replace('T',' ')+' (Финляндия). Спасибо!'})});if(!res.ok)console.warn('Payment confirmation email not accepted',res.status);}catch(e){console.warn('Payment confirmation email failed',e.message);}}
+  if(document.automatic&&row.paid_at===stamp&&confirmed&&validEmail(row.email||'')&&env.RESEND_API_KEY&&env.FROM_EMAIL){try{const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'pakkasukko-paid-'+old.number},body:JSON.stringify(await santaLetterEmail(env,url.origin,{from:env.FROM_EMAIL,to:[row.email],subject:'Pakkasukko · бронирование подтверждено',text:'Предоплата по счёту '+number+' получена. Ваш визит подтверждён: '+row.start_at.replace('T',' ')+' (Финляндия). Спасибо!'}))});if(!res.ok)console.warn('Payment confirmation email not accepted',res.status);}catch(e){console.warn('Payment confirmation email failed',e.message);}}
   return row.status==='paid'?reply({ok:true,confirmed}):fail(reply,'Оплата уже обработана.',409);
  }
  if(path==='refund'&&method==='POST'){

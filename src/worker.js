@@ -1,3 +1,4 @@
+import {santaLetterEmail} from './santa-letter.js';
 import {emailValid,phoneValid} from '../docs/booking-validation.js';
 import {applyDecember2026} from './december-2026.js';
 import {decemberSlotAllowed,decemberNotice} from '../docs/december-availability.js';
@@ -87,9 +88,9 @@ async function rateLimit(req,env,kind,count,minutes){
 async function human(token,req,env){if(!token||!env.TURNSTILE_SECRET)return false;const data=new FormData();data.set('secret',env.TURNSTILE_SECRET);data.set('response',token);const ip=req.headers.get('CF-Connecting-IP');if(ip)data.set('remoteip',ip);try{const r=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:data});return r.ok&&(await r.json()).success===true;}catch{return false;}}
 async function getContent(env){if(!env.DB)return DEFAULT_CONTENT;const row=await env.DB.prepare("SELECT value FROM content WHERE key='site'").first();if(!row)return DEFAULT_CONTENT;try{return normalizeContent(JSON.parse(row.value));}catch{return DEFAULT_CONTENT;}}
 const sendOwnerEmail=(env,subject,body)=>sendEmail(env,env.OWNER_EMAIL,subject,body);
-async function sendEmail(env,to,subject,body){
+async function sendEmail(env,to,subject,body,origin,options){
  if(!to||!env.FROM_EMAIL||!env.RESEND_API_KEY)throw Error('Почта Resend ещё не настроена');
- const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.FROM_EMAIL,to:[to],subject,text:body})});
+ const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(origin?await santaLetterEmail(env,origin,{from:env.FROM_EMAIL,to:[to],subject,text:body},options):{from:env.FROM_EMAIL,to:[to],subject,text:body})});
  if(!r.ok)throw Error('Сервис почты не принял сообщение (HTTP '+r.status+')');
  return true;
 }
@@ -229,7 +230,7 @@ async function api(req,env,ctx,url){
    if(key)statements.unshift(env.DB.prepare('INSERT INTO booking_submissions VALUES(?,?,?)').bind(key,fingerprint,JSON.stringify(result)));
    try{await env.DB.batch(statements);}catch(e){if(key){const previous=await replay();if(previous)return previous;}if(/gift_redemptions|gift code unavailable/.test(String(e)))return fail('Код уже использован или больше недействителен.',409);if(String(e).includes('NOT NULL'))return fail('Один из интервалов уже занят.',409);throw e;}
    const paymentLinks=receipts.filter(v=>v.paymentUrl);
-   if(paymentLinks.length&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email||''))ctx.waitUntil((async()=>{try{const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'pakkasukko-auto-'+groupId},body:JSON.stringify({from:env.FROM_EMAIL,to:[b.email],subject:'Pakkasukko · счёт предоплаты',text:'Время временно зарезервировано. Для оплаты откройте защищённые ссылки:\n'+paymentLinks.map(v=>v.time+' · '+url.origin+v.paymentUrl).join('\n')+'\nБронь подтверждается только после поступления оплаты.'})});if(!response.ok)console.warn('Advance email not accepted',response.status);}catch(e){console.warn('Advance email failed',e.message);}})());
+   if(paymentLinks.length&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email||''))ctx.waitUntil((async()=>{try{const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'pakkasukko-auto-'+groupId},body:JSON.stringify(await santaLetterEmail(env,url.origin,{from:env.FROM_EMAIL,to:[b.email],subject:'Pakkasukko · счёт предоплаты',text:'Время временно зарезервировано. Для оплаты откройте защищённые ссылки:\n'+paymentLinks.map(v=>v.time+' · '+url.origin+v.paymentUrl).join('\n')+'\nБронь подтверждается только после поступления оплаты.'}))});if(!response.ok)console.warn('Advance email not accepted',response.status);}catch(e){console.warn('Advance email failed',e.message);}})());
    ctx.waitUntil(emailOwner(env,'Новая заявка Pakkasukko',[b.service,b.name,b.phone,b.email,b.city,b.message,...receipts.map(v=>v.time+' · '+v.address+' · '+v.summary)].join('\n')));
    return reply(result,201);
  }
@@ -293,6 +294,15 @@ async function api(req,env,ctx,url){
    await setSetting(env,'travel_fare',JSON.stringify({fuel:f.fuel,consumption:f.consumption,km,routes,holidayPercent:f.holidayPercent??50,...(f.holidayRules!==undefined?{holidayRules:f.holidayRules}:{}),holidaySort:f.holidaySort||'date',...(f.performance!==undefined?{performance:f.performance}:{}),...(f.prepayments!==undefined?{prepayments:f.prepayments}:{})}));
    return reply({ok:true});
  }
+ if(path==='/api/admin/santa-letter/send'&&method==='POST'){
+   const input=await parse(req);
+   const email=clean(input.email,150),subject=clean(input.subject,150),message=String(input.message||'').trim();
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!subject||!message||message.length>3000)return fail('Укажите email, тему и текст письма (до 3000 символов).');
+   try{
+    await sendEmail(env,email,subject,message,url.origin,{required:true});
+    return reply({ok:true});
+   }catch(e){return fail(e.message,502);}
+ }
  if(path==='/api/admin/editor')return await editorAPI(req,env,path,reply);
  if(path==='/api/admin/video-orders'&&method==='GET'){
    const r=await env.DB.prepare('SELECT id,service,delivery_date,name,email,phone,message,price_label,status,notes,created_at FROM video_orders ORDER BY delivery_date,created_at LIMIT 1000').all();return reply({orders:r.results||[]});
@@ -313,9 +323,8 @@ async function api(req,env,ctx,url){
      'Здравствуйте!',
      'Ваш заказ Pakkasukko принят в работу.',
      'Согласованная дата получения: '+deliveryDate+'.',
-     'Номер заказа: '+id,
-     'С уважением, команда Pakkasukko'
-    ].join('\n\n'));
+     'Номер заказа: '+id
+    ].join('\n\n'),url.origin);
     return reply({ok:true,notification:'sent'});
    }catch(e){
     console.warn('Pakkasukko video order email failed:',e?.message);
@@ -368,7 +377,7 @@ async function api(req,env,ctx,url){
  }
  if((path==='/api/admin/bookings/move'||path==='/api/admin/slots/edit')&&method==='POST')return reschedule(req,env,reply,fiNow,now,async(row,start,end)=>{
    if(!env.RESEND_API_KEY||!env.FROM_EMAIL)throw Error('Mail unavailable');
-   const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.FROM_EMAIL,to:[row.email],subject:'Pakkasukko · Изменение времени визита',text:'Здравствуйте! Новое согласованное время визита: '+start.replace('T',' ')+' – '+end.replace('T',' ')+', по времени Финляндии. Прежнее время: '+row.start_at.replace('T',' ')+'. Номер заявки: '+row.id})});if(!r.ok)throw Error('Mail not accepted');
+   const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(await santaLetterEmail(env,url.origin,{from:env.FROM_EMAIL,to:[row.email],subject:'Pakkasukko · Изменение времени визита',text:'Здравствуйте! Новое согласованное время визита: '+start.replace('T',' ')+' – '+end.replace('T',' ')+', по времени Финляндии. Прежнее время: '+row.start_at.replace('T',' ')+'. Номер заявки: '+row.id}))});if(!r.ok)throw Error('Mail not accepted');
  });
  if(path==='/api/admin/bookings/move-history'&&method==='GET'){const id=clean(url.searchParams.get('id'),80);const r=await env.DB.prepare('SELECT old_start,old_end,new_start,new_end,created_at FROM booking_moves WHERE booking_id=? ORDER BY created_at DESC').bind(id).all();return reply({moves:r.results});}
  if(path==='/api/admin/slots/delete'&&method==='POST'){

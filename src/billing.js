@@ -1,3 +1,4 @@
+import {santaLetterEmail} from './santa-letter.js';
 import {invoiceView} from './invoice-view.js';
 import {invoiceService} from '../docs/invoice-service.js';
 const eligible=`SELECT b.id,s.start_at,b.city,json_extract(q.snapshot,'$.travel') AS cap,coalesce(json_extract(q.snapshot,'$.tripCost'),json_extract(q.snapshot,'$.travel')) AS cost,
@@ -103,7 +104,7 @@ export async function billing(req,env,path,reply){
    const bytes=await makePDF(JSON.parse(invoice.document),invoice.number,env,url.origin);
    const filename='Karjalas-'+invoice.number+'.pdf';
    if(!sending)return new Response(bytes,{headers:{'Content-Type':'application/pdf','Content-Disposition':'inline; filename="'+filename+'"','Cache-Control':'private, no-store'}});
-   const result=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'pakkasukko-invoice-'+invoice.number},body:JSON.stringify({from:env.FROM_EMAIL,to:[recipient],subject:'Pakkasukko · Lasku / Счёт № '+invoice.number,text:'Спасибо за праздник! Ваш счёт с расчётом поездки во вложении.',attachments:[{filename,content:base64(bytes)}]})});
+   const result=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'pakkasukko-invoice-'+invoice.number},body:JSON.stringify(await santaLetterEmail(env,url.origin,{from:env.FROM_EMAIL,to:[recipient],subject:'Pakkasukko · Lasku / Счёт № '+invoice.number,text:'Спасибо за праздник! Ваш счёт с расчётом поездки во вложении.',attachments:[{filename,content:base64(bytes)}]}))});
    if(!result.ok)return fail('Почтовый сервис не принял письмо. Проверьте адрес и повторите.',502);
    await db.prepare('UPDATE invoices SET sent_at=? WHERE number=?').bind(new Date().toISOString(),invoice.number).run();
    return reply({ok:true});

@@ -565,3 +565,18 @@ workshopForm.addEventListener('submit',async event=>{
  }catch(error){workshopStatus.textContent=error.message;}
  finally{workshopSave.disabled=false;}
 });
+
+$('santaLetterForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const form=event.currentTarget,button=event.submitter;
+ const fields=Object.fromEntries(new FormData(form));
+ if(!confirm('Отправить письмо от Дедушки Мороза на '+fields.email+'?'))return;
+ button.disabled=true;
+ status('santaLetterStatus','Отправляем письмо…');
+ try{
+  await request('/api/admin/santa-letter/send','POST',fields);
+  form.reset();
+  status('santaLetterStatus','Почтовый сервис принял письмо.');
+ }catch(error){status('santaLetterStatus',error.message,true);}
+ finally{button.disabled=false;}
+});
