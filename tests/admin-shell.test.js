@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {readFileSync} from 'node:fs';
-import {mountAdminNavigation,updateAdminOverview,pageTitles,bookingGroup,applyOrderFilter,orderFilterFromHash} from '../docs/admin-shell.js';
+import {mountAdminNavigation,updateAdminOverview,pageTitles,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt} from '../docs/admin-shell.js';
 const html=readFileSync(new URL('../docs/admin.html',import.meta.url),'utf8');
 test('admin has one screen visible and preserves original tools and form values on navigation',()=>{
  const dom=new JSDOM(html,{url:'https://test.example/admin#orders'});
@@ -82,5 +82,22 @@ test('video orders appear in matching filters and count toward approval',()=>{
  orders[0].status='confirmed';
  assert.deepEqual(updateAdminOverview(doc,state),{pending:0,confirmed:2,free:0,unread:0});
  assert.equal(doc.querySelector('[data-admin-count=orders]').hidden,true);
+ dom.window.close();
+});
+
+test('order cards show the original submission instant in Finnish local time',()=>{
+ const dom=new JSDOM('<article></article>');
+ const card=dom.window.document.querySelector('article');
+ const cases=[
+  ['2026-12-03T22:01:02.321Z','04.12.2026','00:01:02'],
+  ['2026-07-03T21:01:02.321Z','04.07.2026','00:01:02']
+ ];
+ for(const [stamp,day,time] of cases){
+  appendSubmittedAt(card,stamp);
+  const node=card.lastElementChild.querySelector('time');
+  assert.equal(node.dateTime,stamp);
+  assert.ok(node.textContent.includes(day));
+  assert.ok(node.textContent.includes(time));
+ }
  dom.window.close();
 });

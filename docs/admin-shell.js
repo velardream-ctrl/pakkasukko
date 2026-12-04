@@ -84,3 +84,20 @@ export function updateAdminOverview(doc,state){
  for(const badge of doc.querySelectorAll('[data-admin-count]')){const value=badge.dataset.adminCount==='orders'?values.pending:values.unread;badge.hidden=!value;badge.textContent=String(value);}
  return values;
 }
+
+const submittedAtFormatter=new Intl.DateTimeFormat('ru-RU',{
+ timeZone:'Europe/Helsinki',year:'numeric',month:'2-digit',day:'2-digit',
+ hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
+});
+export function appendSubmittedAt(card,createdAt){
+ const row=card.ownerDocument.createElement('p');
+ row.textContent='Подано: ';
+ const stamp=new Date(createdAt||NaN);
+ if(Number.isFinite(stamp.getTime())){
+  const time=card.ownerDocument.createElement('time');
+  time.dateTime=stamp.toISOString();
+  time.textContent=submittedAtFormatter.format(stamp);
+  row.append(time,' (время Финляндии)');
+ }else row.append('дата и время не указаны');
+ card.append(row);
+}

@@ -1,5 +1,5 @@
 import {checkAdminRelease} from './admin-update.js?v=1';
-import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,applyMessageFilter,messageFilterFromHash} from './admin-shell.js?v=4';
+import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,applyMessageFilter,messageFilterFromHash,appendSubmittedAt} from './admin-shell.js?v=5';
 import {giftKinds} from './gift-codes.js';
 import {headingControls,introHeading} from './text-presentation.js';
 import {initial} from './site.js?v=70';
@@ -9,7 +9,7 @@ import {applyBrand} from './site.js';
 import {musicAdmin} from './music-admin.js';
 import {holidayRules,validFare,validHolidayRule,bookingPaymentMode} from './fares.js?v=75';
 import {nextAnnualISO,endAnnualISO,isoToAnnual,compareHolidayRules,shiftEndForNewStart} from './holiday-calendar.js?v=59';
-import {renderVideoOrders} from './video-admin.js?v=1';
+import {renderVideoOrders} from './video-admin.js?v=2';
 import {moveControls,slotControls} from './reschedule-panel.js';
 
 const $=id=>document.getElementById(id);
@@ -448,7 +448,8 @@ function render(){
   const feedback=el('p','','status');feedback.setAttribute('role','status');editor.append(feedback);
   editor.addEventListener('submit',async e=>{e.preventDefault();if(!editor.reportValidity())return;save.disabled=true;try{await request('/api/admin/bookings/program','POST',{id:v.id,guestCount:guests.value===''?null:guests.valueAsNumber,guestNames:names.value,programNotes:notes.value});feedback.textContent='Данные сохранены.';await reload();}catch(err){feedback.textContent=err.message;feedback.classList.add('error');}finally{save.disabled=false;}});
   preparation.append(editor);item.append(preparation);
-  textBlock(item,'small','Заявка: '+v.id+' · '+v.created_at);
+  appendSubmittedAt(item,v.created_at);
+  textBlock(item,'small','Заявка: '+v.id);
   if(!v.final_status&&v.status==='pending')for(const [label,next,cls] of [...(JSON.parse(v.quote_snapshot||'{}').prepayment?.amount?[]:[['Подтвердить','confirmed','confirm']]),...(v.deposit_number?[]:[['Отклонить','declined','decline']])]){
    button(item,label,async()=>{if(!confirm('Обработать заявку: '+label+'?'))return;try{await request('/api/admin/bookings/status','POST',{id:v.id,status:next});await reload();}catch(e){alert(e.message);}},cls);
   }
