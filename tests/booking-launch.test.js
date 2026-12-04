@@ -478,3 +478,24 @@ test('owner session survives deployment secret rotation but not logout, expirati
  assert.equal((await request('admin/logout',{})).status,200);
  assert.equal((await request('admin/dashboard')).status,401);
 });
+
+test('remember me extends the owner session and logout revokes it',async()=>{
+ const {env,sqlite,request,login}=fixture();
+ const standard=await login();
+ assert.equal(standard.status,200);
+ assert.match(standard.headers.get('Set-Cookie'),/Max-Age=28800(?:;|$)/);
+
+ const started=Date.now();
+ const remembered=await request('admin/login',{password:env.ADMIN_PASSWORD,rememberMe:'1'});
+ assert.equal(remembered.status,200);
+ const cookie=remembered.headers.get('Set-Cookie');
+ assert.match(cookie,/Max-Age=2592000(?:;|$)/);
+ assert.match(cookie,/HttpOnly/);
+ assert.match(cookie,/Secure/);
+ const {expires}=sqlite.prepare('SELECT MAX(expires) AS expires FROM sessions').get();
+ assert.ok(expires>=started+2592000000 && expires<=Date.now()+2592000000);
+ assert.equal((await request('admin/video-orders')).status,200);
+
+ assert.equal((await request('admin/logout',{})).status,200);
+ assert.equal((await request('admin/video-orders')).status,401);
+});

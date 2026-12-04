@@ -53,3 +53,34 @@ test('new messages metric opens unread messages only',()=>{
  assert.deepEqual([...d.querySelectorAll('#messageList article')].filter(a=>!a.hidden).map(a=>a.dataset.messageStatus),['unread']);
  dom.window.history.replaceState(null,'','#messages');nav.showCurrent();assert.equal([...d.querySelectorAll('#messageList article')].filter(a=>!a.hidden).length,2);dom.window.close();
 });
+
+test('video orders appear in matching filters and count toward approval',()=>{
+ const dom=new JSDOM(html,{url:'https://test.example/admin#orders/pending'});
+ const doc=dom.window.document;
+ const orders=['pending','confirmed','completed','declined','cancelled'].map(status=>({status}));
+ for(const {status} of orders){
+  const card=doc.createElement('article');
+  card.id='video-'+status;
+  card.dataset.videoOrderGroup=['pending','confirmed'].includes(status)?status:'history';
+  doc.getElementById('videoOrderList').append(card);
+ }
+ const panel=doc.getElementById('videoOrdersPanel');
+ const visible=()=>[...panel.querySelectorAll('article')].filter(card=>!card.hidden).map(card=>card.id);
+ assert.equal(applyOrderFilter(doc,'pending'),1);
+ assert.deepEqual(visible(),['video-pending']);
+ assert.equal(panel.hidden,false);
+ assert.equal(doc.getElementById('bookingEmpty').hidden,true);
+ applyOrderFilter(doc,'confirmed');
+ assert.deepEqual(visible(),['video-confirmed']);
+ applyOrderFilter(doc,'history');
+ assert.deepEqual(visible(),['video-completed','video-declined','video-cancelled']);
+ applyOrderFilter(doc,'all');
+ assert.equal(visible().length,5);
+ const state={bookings:[],videoOrders:orders};
+ assert.deepEqual(updateAdminOverview(doc,state),{pending:1,confirmed:1,free:0,unread:0});
+ assert.equal(doc.querySelector('[data-admin-count=orders]').textContent,'1');
+ orders[0].status='confirmed';
+ assert.deepEqual(updateAdminOverview(doc,state),{pending:0,confirmed:2,free:0,unread:0});
+ assert.equal(doc.querySelector('[data-admin-count=orders]').hidden,true);
+ dom.window.close();
+});

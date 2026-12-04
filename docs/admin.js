@@ -1,5 +1,5 @@
 import {checkAdminRelease} from './admin-update.js?v=1';
-import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,applyMessageFilter,messageFilterFromHash} from './admin-shell.js?v=3';
+import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,applyMessageFilter,messageFilterFromHash} from './admin-shell.js?v=4';
 import {giftKinds} from './gift-codes.js';
 import {headingControls,introHeading} from './text-presentation.js';
 import {initial} from './site.js?v=70';
@@ -9,7 +9,7 @@ import {applyBrand} from './site.js';
 import {musicAdmin} from './music-admin.js';
 import {holidayRules,validFare,validHolidayRule,bookingPaymentMode} from './fares.js?v=75';
 import {nextAnnualISO,endAnnualISO,isoToAnnual,compareHolidayRules,shiftEndForNewStart} from './holiday-calendar.js?v=59';
-import {renderVideoOrders} from './video-admin.js';
+import {renderVideoOrders} from './video-admin.js?v=1';
 import {moveControls,slotControls} from './reschedule-panel.js';
 
 const $=id=>document.getElementById(id);
@@ -71,7 +71,7 @@ async function loadDistanceSettings(){try{const s=await request('/api/admin/dist
 $('distanceSettings')?.addEventListener('toggle',()=>{if($('distanceSettings').open)loadDistanceSettings();});
 $('distanceForm').onsubmit=async e=>{e.preventDefault();try{await request('/api/admin/distance-settings','POST',{origin:$('distanceOrigin').value,enabled:$('distanceEnabled').checked,dailyLimit:$('distanceLimit').valueAsNumber});status('distanceStatus','Сохранено.');}catch(e){status('distanceStatus',e.message,true);}};
 async function reload(){
- try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);render();renderFare();renderPrepayments();renderPerformance();await reloadInvoices();await reloadBookingState();await renderVideoOrders($('videoOrderList'),request);return true;}
+ try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);render();renderFare();renderPrepayments();renderPerformance();await reloadVideoOrders();await reloadInvoices();await reloadBookingState();return true;}
  catch(e){
   if(e.status===401||!state){
    $('dashboard').classList.add('hidden');$('adminLoginTitle').classList.remove('hidden');$('loginBox').classList.remove('hidden');$('logout').classList.add('hidden');
@@ -79,6 +79,14 @@ async function reload(){
   }else updateStatus('Не удалось обновить данные: '+e.message,true);
   return false;
  }
+}
+async function reloadVideoOrders(){
+ await renderVideoOrders($('videoOrderList'),request,orders=>{
+  if(!state)return;
+  state.videoOrders=orders;
+  updateAdminOverview(document,state);
+  applyOrderFilter(document,orderFilterFromHash(location.hash));
+ });
 }
 async function reloadInvoices(){
  const box=$('invoiceList');box.replaceChildren();

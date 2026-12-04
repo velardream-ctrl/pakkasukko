@@ -254,8 +254,9 @@ async function api(req,env,ctx,url){
    const raw=await parse(req),candidate=clean(raw.password,500);
    if(!same(await mac(env.SESSION_SECRET,candidate),await mac(env.SESSION_SECRET,env.ADMIN_PASSWORD)))return fail('Неверный пароль.',401);
    const token=crypto.randomUUID()+crypto.randomUUID();
-   await env.DB.prepare('INSERT INTO sessions VALUES(?,?)').bind(await ownerSessionDigest(env,token),Date.now()+28800000).run();
-   return reply({ok:true},200,{'Set-Cookie':'pakkasukko_session='+token+'; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=28800'+(url.protocol==='https:'?'; Secure':'')});
+   const maxAge=raw.rememberMe==='1'?30*24*60*60:8*60*60;
+   await env.DB.prepare('INSERT INTO sessions VALUES(?,?)').bind(await ownerSessionDigest(env,token),Date.now()+maxAge*1000).run();
+   return reply({ok:true},200,{'Set-Cookie':'pakkasukko_session='+token+'; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age='+maxAge+(url.protocol==='https:'?'; Secure':'')});
  }
  if(path==='/api/admin/logout'&&method==='POST'){
    if(env.ADMIN_PASSWORD&&session(req))await env.DB.prepare('DELETE FROM sessions WHERE digest=?').bind(await ownerSessionDigest(env,session(req))).run();

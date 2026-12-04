@@ -15,10 +15,18 @@ export function applyOrderFilter(doc,filter){
  for(const link of doc.querySelectorAll('[data-order-filter]')){
   if(link.dataset.orderFilter===filter)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
  }
- const video=doc.getElementById('videoOrdersPanel');if(video)video.hidden=filter!=='all';
+ let visibleVideo=0;
+ for(const card of doc.querySelectorAll('#videoOrderList [data-video-order-group]')){
+  card.hidden=filter!=='all'&&card.dataset.videoOrderGroup!==filter;
+  if(!card.hidden)visibleVideo++;
+ }
+ const video=doc.getElementById('videoOrdersPanel');
+ const videoError=doc.querySelector('#videoOrderList [data-load-error]');
+ if(video)video.hidden=filter!=='all'&&visibleVideo===0&&!videoError;
+ visible+=visibleVideo;
  const empty=doc.getElementById('bookingEmpty');if(empty){
-  empty.hidden=visible!==0;
-  empty.textContent=({all:'Заявок на визиты пока нет.',pending:'Нет заявок, ожидающих согласования.',confirmed:'Нет подтверждённых заказов.',history:'Архив пока пуст.'})[filter];
+  empty.hidden=visible!==0||Boolean(videoError);
+  empty.textContent=({all:'Заявок пока нет.',pending:'Нет заявок, ожидающих согласования.',confirmed:'Нет подтверждённых заказов.',history:'Архив пока пуст.'})[filter];
  }
  return visible;
 }
@@ -70,7 +78,8 @@ export function updateAdminOverview(doc,state){
  const active=bookings.filter(b=>bookingGroup(b)!=='history');
  const used=new Set(active.map(b=>b.slot_id));
  const localNow=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).replace(' ','T');
- const values={pending:active.filter(b=>b.status==='pending').length,confirmed:active.filter(b=>b.status==='confirmed').length,free:slots.filter(s=>s.status==='open'&&!used.has(s.id)&&s.start_at>localNow).length,unread:messages.filter(m=>m.status==='unread').length};
+ const orders=active.concat(state.videoOrders||[]);
+ const values={pending:orders.filter(b=>b.status==='pending').length,confirmed:orders.filter(b=>b.status==='confirmed').length,free:slots.filter(s=>s.status==='open'&&!used.has(s.id)&&s.start_at>localNow).length,unread:messages.filter(m=>m.status==='unread').length};
  for(const [key,value] of Object.entries(values)){const node=doc.getElementById('metric-'+key);if(node)node.textContent=String(value);}
  for(const badge of doc.querySelectorAll('[data-admin-count]')){const value=badge.dataset.adminCount==='orders'?values.pending:values.unread;badge.hidden=!value;badge.textContent=String(value);}
  return values;
