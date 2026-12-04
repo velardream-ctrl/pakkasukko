@@ -86,9 +86,10 @@ async function rateLimit(req,env,kind,count,minutes){
 }
 async function human(token,req,env){if(!token||!env.TURNSTILE_SECRET)return false;const data=new FormData();data.set('secret',env.TURNSTILE_SECRET);data.set('response',token);const ip=req.headers.get('CF-Connecting-IP');if(ip)data.set('remoteip',ip);try{const r=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:data});return r.ok&&(await r.json()).success===true;}catch{return false;}}
 async function getContent(env){if(!env.DB)return DEFAULT_CONTENT;const row=await env.DB.prepare("SELECT value FROM content WHERE key='site'").first();if(!row)return DEFAULT_CONTENT;try{return normalizeContent(JSON.parse(row.value));}catch{return DEFAULT_CONTENT;}}
-async function sendOwnerEmail(env,subject,body){
- if(!env.OWNER_EMAIL||!env.FROM_EMAIL||!env.RESEND_API_KEY)throw Error('Почта Resend ещё не настроена');
- const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.FROM_EMAIL,to:[env.OWNER_EMAIL],subject,text:body})});
+const sendOwnerEmail=(env,subject,body)=>sendEmail(env,env.OWNER_EMAIL,subject,body);
+async function sendEmail(env,to,subject,body){
+ if(!to||!env.FROM_EMAIL||!env.RESEND_API_KEY)throw Error('Почта Resend ещё не настроена');
+ const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.FROM_EMAIL,to:[to],subject,text:body})});
  if(!r.ok)throw Error('Сервис почты не принял сообщение (HTTP '+r.status+')');
  return true;
 }
@@ -298,12 +299,28 @@ async function api(req,env,ctx,url){
  }
  if(path==='/api/admin/video-orders/update'&&method==='POST'){
    const b=await parse(req),id=clean(b.id,80),status=clean(b.status,15),date=clean(b.deliveryDate,10);
-   const old=await env.DB.prepare('SELECT status,delivery_date FROM video_orders WHERE id=?').bind(id).first();
+   const old=await env.DB.prepare('SELECT status,delivery_date,email FROM video_orders WHERE id=?').bind(id).first();
    if(!old)return fail('Заказ не найден.',404);
    const transitions={pending:['pending','confirmed','declined','cancelled'],confirmed:['confirmed','completed','cancelled'],completed:['completed'],declined:['declined'],cancelled:['cancelled']};
    if(!transitions[old.status]?.includes(status)||!validStamp(date+'T00:00'))return fail('Проверьте дату и статус.',409);
    if(date!==old.delivery_date&&(!['pending','confirmed'].includes(old.status)||date<fiNow().slice(0,10)))return fail('Нельзя перенести завершённый заказ или выбрать прошедшую дату.',409);
-   const r=await env.DB.prepare('UPDATE video_orders SET status=?,delivery_date=?,notes=? WHERE id=? AND status=? AND delivery_date=?').bind(status,date,clean(b.notes,1500),id,old.status,old.delivery_date).run();return r.meta.changes?reply({ok:true}):fail('Заказ изменился. Обновите страницу.',409);
+   const r=await env.DB.prepare('UPDATE video_orders SET status=?,delivery_date=?,notes=? WHERE id=? AND status=? AND delivery_date=?').bind(status,date,clean(b.notes,1500),id,old.status,old.delivery_date).run();
+   if(!r.meta.changes)return fail('Заказ изменился. Обновите страницу.',409);
+   if(old.status!=='pending'||status!=='confirmed')return reply({ok:true});
+   const deliveryDate=date.split('-').reverse().join('.');
+   try{
+    await sendEmail(env,old.email,'Pakkasukko · Ваш заказ в работе',[
+     'Здравствуйте!',
+     'Ваш заказ Pakkasukko принят в работу.',
+     'Согласованная дата получения: '+deliveryDate+'.',
+     'Номер заказа: '+id,
+     'С уважением, команда Pakkasukko'
+    ].join('\n\n'));
+    return reply({ok:true,notification:'sent'});
+   }catch(e){
+    console.warn('Pakkasukko video order email failed:',e?.message);
+    return reply({ok:true,notification:'failed'});
+   }
  }
  if(path==='/api/admin/video-orders/delete'&&method==='POST'){
    const b=await parse(req),r=await env.DB.prepare("DELETE FROM video_orders WHERE id=? AND status IN('cancelled','declined')").bind(clean(b.id,80)).run();return r.meta.changes?reply({ok:true}):fail('Сначала отмените или отклоните видеозаказ.',409);

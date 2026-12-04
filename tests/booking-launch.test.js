@@ -186,18 +186,43 @@ test('RUN-037: video delivery requires seven days and never reserves a visit slo
  sqlite.prepare('INSERT INTO site_revisions(body,published,created_at) VALUES(?,1,?)').run(JSON.stringify({cards:[{id:'video-test',title:'Видео поздравление Деда Мороза',price:'50 €'}]}),'test');
  const original=globalThis.fetch;
  try{
- globalThis.fetch=async()=>Response.json({success:true});
+ const notifications=[];
+ let mailAvailable=true;
+ globalThis.fetch=async(url,options)=>{
+  if(String(url)==='https://api.resend.com/emails'){
+   const message=JSON.parse(options.body);
+   if(message.to.includes('client@example.test')){
+    notifications.push(message);
+    if(!mailAvailable)return new Response('',{status:503});
+   }
+  }
+  return Response.json({success:true});
+ };
  const payload={service:'video-test',name:'Test',email:'client@example.test',phone:'1234567',message:'Greeting',turnstileToken:'test',submissionKey:crypto.randomUUID()};
  assert.equal((await request('video-orders',{...payload,deliveryDate:helsinkiDay()})).status,400);
  const data={...payload,deliveryDate:earliestDelivery(helsinkiDay())};
  const a=await request('video-orders',data);assert.equal(a.status,201);const {id}=await a.json();
  assert.equal((await request('video-orders',data)).status,201);
- assert.equal((await request('video-orders',{...data,submissionKey:crypto.randomUUID()})).status,201);
+ const second=await request('video-orders',{...data,submissionKey:crypto.randomUUID()});
+ assert.equal(second.status,201);
+ const {id:secondId}=await second.json();
  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM video_orders').get().n,2);
  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM slots').get().n,0);
  assert.equal((await request('bookings',data)).status,400);
  assert.equal((await request('admin/video-orders')).status,401);await login();
- assert.equal((await request('admin/video-orders/update',{id,deliveryDate:data.deliveryDate,status:'confirmed'})).status,200);
+ const update={id,deliveryDate:data.deliveryDate,status:'confirmed'};
+ const accepted=await request('admin/video-orders/update',update);
+ assert.deepEqual(await accepted.json(),{ok:true,notification:'sent'});
+ assert.equal(notifications.length,1);
+ assert.match(notifications[0].subject,/заказ в работе/);
+ assert.ok(notifications[0].text.includes(id));
+ assert.ok(notifications[0].text.includes(data.deliveryDate.split('-').reverse().join('.')));
+ assert.deepEqual(await (await request('admin/video-orders/update',{...update,notes:'New note'})).json(),{ok:true});
+ assert.equal(notifications.length,1);
+ mailAvailable=false;
+ const rejected=await request('admin/video-orders/update',{...update,id:secondId});
+ assert.deepEqual(await rejected.json(),{ok:true,notification:'failed'});
+ assert.equal(sqlite.prepare('SELECT status FROM video_orders WHERE id=?').get(secondId).status,'confirmed');
  assert.equal((await request('admin/video-orders/delete',{id})).status,409);
  assert.equal((await request('admin/video-orders/update',{id,deliveryDate:data.deliveryDate,status:'cancelled'})).status,200);
  assert.equal((await request('admin/video-orders/delete',{id})).status,200);

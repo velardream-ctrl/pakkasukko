@@ -18,7 +18,12 @@ export async function renderVideoOrders(box,request,onLoaded){
   const notes=field('Заметки / согласованная стоимость',el('textarea'));notes.value=v.notes||'';notes.maxLength=1500;
   const message=el('p');message.setAttribute('role','status');
   const button=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();await renderVideoOrders(box,request,onLoaded);}catch(e){message.textContent=e.message;}finally{b.disabled=false;}};item.append(b);};
-  button('Сохранить',async()=>{if(!date.value)throw Error('Укажите дату.');if(status.value!==v.status&&!confirm('Изменить статус заказа?'))throw Error('Изменения отменены.');await request('/api/admin/video-orders/update','POST',{id:v.id,deliveryDate:date.value,status:status.value,notes:notes.value});});
+  button('Сохранить',async()=>{if(!date.value)throw Error('Укажите дату.');if(status.value!==v.status){
+   const prompt=status.value==='confirmed'?'Поставить заказ в работу и отправить уведомление клиенту?':'Изменить статус заказа?';
+   if(!confirm(prompt))throw Error('Изменения отменены.');
+  }
+  const result=await request('/api/admin/video-orders/update','POST',{id:v.id,deliveryDate:date.value,status:status.value,notes:notes.value});
+  if(result.notification==='failed')alert('Заказ поставлен в работу. Письмо не удалось отправить. Сообщите клиенту вручную.');});
   if(['cancelled','declined'].includes(v.status))button('Удалить заказ',async()=>{if(!confirm('Окончательно удалить заказ?'))throw Error('Удаление отменено.');await request('/api/admin/video-orders/delete','POST',{id:v.id});});
   item.append(message);box.append(item);
  }
