@@ -31,3 +31,20 @@ test('draft, permission and public projection; edits and unpublish are covered',
  assert.deepEqual(await readPublicReviews(db),[]);
  assert.equal((await act(db,{revision:'',reviews:[]})).status,409);
 });
+
+test('starter drafts stay hidden and placeholder signatures cannot be published',async()=>{
+ const db=fakeDB();
+ let state=await reviewsAdmin('GET',db,null,reply,fail);
+ assert.deepEqual(state.reviews.map(r=>r.credit),['Клиент 1','Клиент 2','Клиент 3','Клиент 4']);
+ assert.ok(state.reviews.every(r=>!r.published));
+ assert.deepEqual(await readPublicReviews(db),[]);
+ const [blank,...rest]=state.reviews;
+ const first={...blank,quote:'TEST: synthetic approved review'};
+ assert.equal((await act(db,{revision:state.revision,reviews:[{...blank,credit:'QA',published:true},...rest],confirmPermission:true})).status,400);
+ assert.equal((await act(db,{revision:state.revision,reviews:[{...first,published:true},...rest],confirmPermission:true})).status,400);
+ state=await act(db,{revision:state.revision,reviews:[{...first,credit:'QA',published:true},...rest],confirmPermission:true});
+ assert.equal(state.status,200);
+ assert.deepEqual(await readPublicReviews(db),[{quote:first.quote,credit:'QA'}]);
+ state=await act(db,{revision:state.revision,reviews:[]});
+ assert.deepEqual((await reviewsAdmin('GET',db,null,reply,fail)).reviews,[]);
+});
