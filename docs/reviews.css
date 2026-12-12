@@ -7,8 +7,16 @@
 .customer-reviews figure::before{content:'❄';position:absolute;inset:.42rem .82rem auto auto;color:#eccc9b;font-size:.95rem;opacity:.72;pointer-events:none}
 .customer-reviews blockquote{margin:0;white-space:pre-line;line-height:1.6}
 .customer-reviews figcaption{margin-top:1rem;padding-top:.7rem;border-top:1px solid #dcb88155;font-size:.95rem;font-weight:600}
-.review-editor-row{min-width:0;margin:0 0 1rem;padding:1rem;border:1px solid #8da7b7;border-radius:.85rem}
-.review-editor-row legend{padding:0 .45rem;font-weight:700}
-.review-editor-row textarea{width:100%;box-sizing:border-box}
-.review-editor-row .review-inline{display:flex;align-items:center;gap:.45rem}
-.review-editor-row .review-inline input{width:auto}
+
+#reviewSettings .review-editor-row{min-width:0;margin:0 0 .85rem;padding:.65rem .8rem .35rem;border:1px solid #8da7b7;border-radius:.85rem}
+#reviewSettings .review-editor-row legend{padding:0 .4rem;font-size:.88rem;font-weight:700;color:#446273}
+#reviewSettings .review-editor-row>label{margin:.35rem 0 .6rem;gap:.3rem}
+#reviewSettings .review-editor-row input[name=credit],#reviewSettings .review-editor-row textarea{width:100%;box-sizing:border-box}
+#reviewSettings .review-editor-row textarea{min-height:5rem;resize:vertical}
+#reviewSettings .review-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 .5rem;border-top:1px solid #e1e8ec}
+#reviewSettings label.review-inline,#reviewSettings label.review-confirm{display:flex;flex-direction:row;align-items:center;gap:.5rem;margin:0;min-height:44px;cursor:pointer}
+#reviewSettings label.review-confirm{margin:.35rem 0}
+#reviewSettings input[type=checkbox]{flex:0 0 1.15rem;width:1.15rem;height:1.15rem;min-height:0;margin:0;padding:0;accent-color:#273d4c}
+#reviewSettings .review-remove{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin-left:auto;padding:0 .55rem;border:0;border-radius:.5rem;background:transparent;color:#9c3339;font:inherit;font-size:.78rem;font-weight:700;cursor:pointer}
+#reviewSettings .review-remove:hover{background:#fff1f1}
+#reviewSettings .review-remove:focus-visible,#reviewSettings input[type=checkbox]:focus-visible{outline:2px solid #4e6d80;outline-offset:3px}
