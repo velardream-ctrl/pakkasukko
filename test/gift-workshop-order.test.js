@@ -24,6 +24,9 @@ test('legacy order places the gift workshop after programs, and editor moves cha
  renderPage(doc,model,fields,'phone');
  assert.equal(main.querySelector(':scope > section').id,'top');
  assert.equal(gift.previousElementSibling.id,'top');
+ const reviews=doc.getElementById('reviews');
+ assert.equal(reviews.nextElementSibling.id,'booking');
+ assert.equal(reviews.hidden,true);
  applyGiftWorkshop(doc,{...settings,enabled:false});
  renderPage(doc,model,fields,'phone');
  assert.equal(gift.hidden,true);

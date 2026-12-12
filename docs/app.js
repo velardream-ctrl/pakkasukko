@@ -5,7 +5,7 @@ import {deliveryConfig,deliveryLink} from './video-service.js';
 import {mountFares} from './fare-form.js?v=75';
 import {holidayInfo,bookingPaymentMode,defaultFare} from './fares.js?v=75';
 import {fitTagline} from './tagline.js';
-import {applyGiftWorkshop,pageText,initial,bindPage,renderPage,deviceFor} from './site.js?v=76';
+import {applyGiftWorkshop,pageText,initial,bindPage,renderPage,deviceFor} from './site.js?v=77';
 import {showBookingReceipt} from './booking-receipt.js?v=2';
 import {mountSpatialPhoto} from './spatial-gallery.js?v=8';
 const $=(s)=>document.querySelector(s);
