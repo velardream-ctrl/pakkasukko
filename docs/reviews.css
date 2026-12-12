@@ -6,7 +6,7 @@
 .customer-reviews figure{position:relative;display:flex;flex-direction:column;justify-content:space-between;margin:0;padding:1.7rem 1.35rem 1.15rem;border:1px solid #806c52;border-radius:1rem;background:linear-gradient(145deg,#213b50,#182a3a);box-shadow:0 .5rem 1.5rem #07132155;overflow-wrap:anywhere}
 .customer-reviews figure::before{content:'❄';position:absolute;inset:.42rem .82rem auto auto;color:#eccc9b;font-size:.95rem;opacity:.72;pointer-events:none}
 .customer-reviews blockquote{margin:0;white-space:pre-line;line-height:1.6}
-.customer-reviews figcaption{margin-top:1rem;padding-top:.7rem;border-top:1px solid #dcb88155;font-size:.95rem;font-weight:600}
+.customer-reviews figcaption{margin-top:1rem;padding-top:.7rem;border-top:1px solid #dcb88155;font-size:.95rem;font-weight:600;text-align:right}
 
 #reviewSettings .review-editor-row{min-width:0;margin:0 0 .85rem;padding:.65rem .8rem .35rem;border:1px solid #8da7b7;border-radius:.85rem}
 #reviewSettings .review-editor-row legend{padding:0 .4rem;font-size:.88rem;font-weight:700;color:#446273}
