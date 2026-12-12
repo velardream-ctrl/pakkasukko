@@ -1,0 +1,12 @@
+.customer-reviews[hidden],[data-review-link][hidden]{display:none!important}
+.customer-reviews{background:#102438;color:#fff4df;scroll-margin-top:6rem}
+.customer-reviews h2{color:#fff4df}
+.customer-reviews h2 em,.customer-reviews .section-kicker,.customer-reviews figcaption{color:#f3cc94}
+.customer-reviews-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem;margin-top:1.75rem}
+.customer-reviews figure{margin:0;padding:1.25rem;border:1px solid #735b3d;border-radius:1rem;background:#1a3043;overflow-wrap:anywhere}
+.customer-reviews blockquote{margin:0;white-space:pre-line;line-height:1.55}
+.customer-reviews figcaption{margin-top:.75rem;font-size:.95rem}
+.review-editor-row{min-width:0;margin:0 0 1rem;padding:1rem;border:1px solid #aeb8bf;border-radius:.65rem}
+.review-editor-row textarea{width:100%;box-sizing:border-box}
+.review-editor-row .review-inline{display:flex;align-items:center;gap:.45rem}
+.review-editor-row .review-inline input{width:auto}
