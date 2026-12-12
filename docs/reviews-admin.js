@@ -10,15 +10,16 @@ async function request(data){
  return result;
 }
 function addRow({id=crypto.randomUUID(),quote='',credit='',published=false}={}){
- const row=el('fieldset',{className:'review-editor-row'}), legend=el('legend',{textContent:'Отзыв'});
+ const row=el('fieldset',{className:'review-editor-row'}), legend=el('legend',{textContent:published?'На сайте':'Черновик'});
  row.dataset.id=id;
- const text=el('textarea',{name:'quote',required:true,maxLength:650,rows:4,value:quote});
+ const text=el('textarea',{name:'quote',maxLength:650,rows:4,value:quote});
  const signature=el('input',{name:'credit',maxLength:65,value:credit,placeholder:'Например: Семья из Китее'});
  const publish=el('input',{name:'published',type:'checkbox',checked:published});
+ publish.addEventListener('change',()=>{legend.textContent=publish.checked?'К публикации':'Черновик';});
  const publishLabel=el('label',{className:'review-inline'});publishLabel.append(publish,' Показывать на сайте');
  const remove=el('button',{type:'button',textContent:'Убрать из списка'});
  remove.addEventListener('click',()=>{if(confirm('Убрать этот отзыв? Изменение вступит в силу после сохранения.')){row.remove();state();}});
- row.append(legend,label('Текст реального отзыва',text),label('Подпись без личных данных (необязательно)',signature),publishLabel,remove);
+ row.append(legend,label('Текст реального отзыва',text),label('Согласованное имя или подпись (необязательно)',signature),publishLabel,remove);
  items.append(row);state();
 }
 function render(result){revision=result.revision;items.replaceChildren();result.reviews.forEach(addRow);}
