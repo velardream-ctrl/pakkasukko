@@ -1,3 +1,4 @@
+import {readPublicReviews,reviewsAdmin} from './reviews.js';
 import {santaLetterEmail} from './santa-letter.js';
 import {emailValid,phoneValid} from '../docs/booking-validation.js';
 import {applyDecember2026} from './december-2026.js';
@@ -107,6 +108,7 @@ async function api(req,env,ctx,url){
    const state=await bookingState(env);
    return reply({project:'pakkasukko',databaseReady:Boolean(env.DB),mediaReady:Boolean(env.MEDIA),bookingsEnabled:state.enabled,environment:env.ENVIRONMENT||'preview'});
  }
+ if(path==='/api/reviews'&&method==='GET')return reply({reviews:await readPublicReviews(env.DB)});
  if(path==='/api/public-config'&&method==='GET'){
    const state=await bookingState(env);
    const site=await published(env),content=await getContent(env);
@@ -265,6 +267,7 @@ async function api(req,env,ctx,url){
    return reply({ok:true},200,{'Set-Cookie':'pakkasukko_session=; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=0'});
  }
  if(!await adminOK(req,env))return fail('Необходим вход владельца.',401);
+ if(path==='/api/admin/reviews')return reviewsAdmin(method,env.DB,method==='POST'?await parse(req):null,reply,fail);
  if(path.startsWith('/api/admin/billing/'))return billing(req,env,path.split('/').pop(),reply);
   if(path.startsWith('/api/admin/prepayments/'))return prepaymentsAPI(req,env,path.split('/').pop(),reply);
   if(path.startsWith('/api/admin/stripe/'))return stripeAdmin(req,env,path.split('/').pop(),reply);
