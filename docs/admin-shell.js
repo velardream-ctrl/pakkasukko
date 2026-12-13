@@ -1,6 +1,8 @@
 export const pageTitles={overview:'Обзор',orders:'Заказы',calendar:'Календарь',messages:'Сообщения',finance:'Финансы',pricing:'Тарифы и программы',gifts:'Сертификаты',website:'Редактор сайта',settings:'Настройки',more:'Все разделы'};
-export const orderFilterTitles={all:'Заказы',pending:'Ожидают согласования',confirmed:'Подтверждённые заказы',history:'Архив заказов'};
+export const orderFilterTitles={all:'Заказы',pending:'Ожидают согласования',confirmed:'Подтверждённые заказы',completed:'Выполненные заказы',history:'Архив заказов',trash:'Корзина заказов'};
 export function bookingGroup(booking){
+ if(booking.trashed_at)return 'trash';
+ if(booking.final_status==='completed')return 'completed';
  return !booking.final_status&&['pending','confirmed'].includes(booking.status)?booking.status:'history';
 }
 // Keep the list scannable while preserving every existing action in the card body.
@@ -18,7 +20,7 @@ export function bookingDisclosure(doc,booking,slotLabel,open=false){
  title.append(make('strong','booking-disclosure-name',booking.name+' · '+booking.service),
   make('span','booking-disclosure-time',slotLabel));
  const badges=make('span','booking-header-status');
- const state=booking.final_status?({completed:'Выполнено',cancelled:'Отменено'}[booking.final_status]||booking.final_status):
+ const state=booking.trashed_at?'В корзине':booking.final_status?({completed:'Выполнено',cancelled:'Отменено'}[booking.final_status]||booking.final_status):
   booking.deposit_status==='requested'?'Резерв · ожидает предоплату':booking.deposit_status==='paid'?'Предоплата получена':
   ({pending:'Ожидает',confirmed:'Подтверждено',declined:'Отклонено'}[booking.status]||booking.status);
  badges.append(make('span','pill '+booking.status,state));
@@ -38,13 +40,13 @@ export function applyOrderFilter(doc,filter){
  if(!Object.hasOwn(orderFilterTitles,filter))filter='all';
  const cards=[...doc.querySelectorAll('#bookingList [data-booking-group]')];
  let visible=0;
- for(const card of cards){card.hidden=filter!=='all'&&card.dataset.bookingGroup!==filter;if(!card.hidden)visible++;}
+ for(const card of cards){card.hidden=filter==='all'?card.dataset.bookingGroup==='trash':card.dataset.bookingGroup!==filter;if(!card.hidden)visible++;}
  for(const link of doc.querySelectorAll('[data-order-filter]')){
   if(link.dataset.orderFilter===filter)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
  }
  let visibleVideo=0;
  for(const card of doc.querySelectorAll('#videoOrderList [data-video-order-group]')){
-  card.hidden=filter!=='all'&&card.dataset.videoOrderGroup!==filter;
+  card.hidden=filter==='all'?card.dataset.videoOrderGroup==='trash':card.dataset.videoOrderGroup!==filter;
   if(!card.hidden)visibleVideo++;
  }
  const video=doc.getElementById('videoOrdersPanel');
@@ -53,7 +55,7 @@ export function applyOrderFilter(doc,filter){
  visible+=visibleVideo;
  const empty=doc.getElementById('bookingEmpty');if(empty){
   empty.hidden=visible!==0||Boolean(videoError);
-  empty.textContent=({all:'Заявок пока нет.',pending:'Нет заявок, ожидающих согласования.',confirmed:'Нет подтверждённых заказов.',history:'Архив пока пуст.'})[filter];
+  empty.textContent=({all:'Заявок пока нет.',pending:'Нет заявок, ожидающих согласования.',confirmed:'Нет подтверждённых заказов.',completed:'Нет выполненных заказов.',history:'Архив пока пуст.',trash:'Корзина пуста.'})[filter];
  }
  return visible;
 }
@@ -76,7 +78,7 @@ export function mountAdminNavigation(doc,win){
  let current=null;
  function route(){
   let key=win.location.hash.slice(1);
-  if(/^orders\/(pending|confirmed|history|all)$/.test(key))return 'orders';
+  if(/^orders\/(pending|confirmed|completed|history|trash|all)$/.test(key))return 'orders';
   if(/^messages\/(inbox|unread|read|sent|spam|trash)$/.test(key))return 'messages';
   if(!Object.hasOwn(pageTitles,key)){
    const old=doc.getElementById(key);
@@ -102,10 +104,10 @@ export function mountAdminNavigation(doc,win){
 }
 export function updateAdminOverview(doc,state){
  const bookings=state.bookings||[],slots=state.slots||[],messages=state.messages||[];
- const active=bookings.filter(b=>bookingGroup(b)!=='history');
+ const active=bookings.filter(b=>['pending','confirmed'].includes(bookingGroup(b)));
  const used=new Set(active.map(b=>b.slot_id));
  const localNow=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).replace(' ','T');
- const orders=active.concat(state.videoOrders||[]);
+ const orders=active.concat((state.videoOrders||[]).filter(v=>!v.trashed_at&&['pending','confirmed'].includes(v.status)));
  const values={pending:orders.filter(b=>b.status==='pending').length,confirmed:orders.filter(b=>b.status==='confirmed').length,free:slots.filter(s=>s.status==='open'&&!used.has(s.id)&&s.start_at>localNow).length,unread:state.unreadMessages??messages.filter(m=>m.status==='unread').length};
  for(const [key,value] of Object.entries(values)){const node=doc.getElementById('metric-'+key);if(node)node.textContent=String(value);}
  for(const badge of doc.querySelectorAll('[data-admin-count]')){const value=badge.dataset.adminCount==='orders'?values.pending:values.unread;badge.hidden=!value;badge.textContent=String(value);}

@@ -255,6 +255,11 @@ test('RUN-037: video delivery requires seven days and never reserves a visit slo
  assert.equal((await request('admin/video-orders/delete',{id})).status,409);
  assert.equal((await request('admin/video-orders/update',{id,deliveryDate:data.deliveryDate,status:'cancelled'})).status,200);
  assert.equal((await request('admin/video-orders/delete',{id})).status,200);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM video_orders WHERE id=?').get(id).n,1);
+ assert.equal((await request('admin/video-orders/untrash',{id})).status,200);
+ assert.equal((await request('admin/video-orders/purge',{id})).status,409);
+ assert.equal((await request('admin/video-orders/delete',{id})).status,200);
+ assert.equal((await request('admin/video-orders/purge',{id})).status,200);
  }finally{globalThis.fetch=original;}
 });
 
@@ -504,6 +509,7 @@ test('pending booking hides slot immediately; cancelling frees it; private progr
  assert.equal((await request('admin/bookings/status',{id:'event-one',status:'cancelled'})).status,200);
  assert.equal((await publicSlots())[0].status,'open');
  assert.equal((await request('admin/bookings/delete',{id:'event-one'})).status,200);
+ assert.equal((await request('admin/bookings/purge',{id:'event-one'})).status,200);
  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM booking_program').get().n,0);
 });
 

@@ -846,3 +846,39 @@ BEGIN
  INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
  ON CONFLICT(category) DO UPDATE SET version=version+1;
 END;
+
+-- Owner trash preserves records until a separate permanent deletion.
+CREATE TABLE IF NOT EXISTS booking_trash (
+ booking_id TEXT PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
+ trashed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS video_order_trash (
+ order_id TEXT PRIMARY KEY REFERENCES video_orders(id) ON DELETE CASCADE,
+ trashed_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS booking_restore_reserve AFTER UPDATE OF final_status ON booking_details
+WHEN OLD.final_status IN('cancelled','completed') AND NEW.final_status IS NULL
+BEGIN
+ UPDATE slots SET status='reserved',booking_id=NEW.booking_id
+ WHERE id=(SELECT slot_id FROM bookings WHERE id=NEW.booking_id AND status='confirmed');
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_booking_trash_insert AFTER INSERT ON booking_trash
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_booking_trash_delete AFTER DELETE ON booking_trash
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_video_order_trash_insert AFTER INSERT ON video_order_trash
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('video',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_video_order_trash_delete AFTER DELETE ON video_order_trash
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('video',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;

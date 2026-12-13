@@ -384,11 +384,11 @@ async function api(req,env,ctx,url){
  }
  if(path==='/api/admin/editor')return await editorAPI(req,env,path,reply);
  if(path==='/api/admin/video-orders'&&method==='GET'){
-   const r=await env.DB.prepare('SELECT id,service,delivery_date,name,email,phone,message,price_label,status,notes,created_at FROM video_orders ORDER BY delivery_date,created_at LIMIT 1000').all();return reply({orders:r.results||[]});
+   const r=await env.DB.prepare('SELECT v.id,v.service,v.delivery_date,v.name,v.email,v.phone,v.message,v.price_label,v.status,v.notes,v.created_at,(SELECT trashed_at FROM video_order_trash tr WHERE tr.order_id=v.id) AS trashed_at FROM video_orders v ORDER BY delivery_date,created_at LIMIT 1000').all();return reply({orders:r.results||[]});
  }
  if(path==='/api/admin/video-orders/update'&&method==='POST'){
    const b=await parse(req),id=clean(b.id,80),status=clean(b.status,15),date=clean(b.deliveryDate,10);
-   const old=await env.DB.prepare('SELECT status,delivery_date,email FROM video_orders WHERE id=?').bind(id).first();
+   const old=await env.DB.prepare('SELECT status,delivery_date,email FROM video_orders WHERE id=? AND NOT EXISTS(SELECT 1 FROM video_order_trash WHERE order_id=video_orders.id)').bind(id).first();
    if(!old)return fail('Заказ не найден.',404);
    const transitions={pending:['pending','confirmed','declined','cancelled'],confirmed:['confirmed','completed','cancelled'],completed:['completed'],declined:['declined'],cancelled:['cancelled']};
    if(!transitions[old.status]?.includes(status)||!validStamp(date+'T00:00'))return fail('Проверьте дату и статус.',409);
@@ -410,8 +410,17 @@ async function api(req,env,ctx,url){
     return reply({ok:true,notification:'failed'});
    }
  }
- if(path==='/api/admin/video-orders/delete'&&method==='POST'){
-   const b=await parse(req),r=await env.DB.prepare("DELETE FROM video_orders WHERE id=? AND status IN('cancelled','declined')").bind(clean(b.id,80)).run();return r.meta.changes?reply({ok:true}):fail('Сначала отмените или отклоните видеозаказ.',409);
+ if(path.startsWith('/api/admin/video-orders/')&&method==='POST'&&['delete','untrash','restore','purge'].includes(path.split('/').pop())){
+   const {id:input}=await parse(req),id=clean(input,80),action=path.split('/').pop();
+   const commands={
+    delete:["INSERT INTO video_order_trash(order_id,trashed_at) SELECT id,? FROM video_orders WHERE id=? AND status IN('cancelled','declined') ON CONFLICT DO NOTHING",[now(),id]],
+    untrash:['DELETE FROM video_order_trash WHERE order_id=?',[id]],
+    restore:["UPDATE video_orders SET status=CASE WHEN status='completed' THEN 'confirmed' ELSE 'pending' END WHERE id=? AND status IN('cancelled','declined','completed') AND NOT EXISTS(SELECT 1 FROM video_order_trash WHERE order_id=video_orders.id)",[id]],
+    purge:["DELETE FROM video_orders WHERE id=? AND status IN('cancelled','declined') AND EXISTS(SELECT 1 FROM video_order_trash WHERE order_id=video_orders.id)",[id]]
+   };
+   const [sql,args]=commands[action];
+   const r=await env.DB.prepare(sql).bind(...args).run();
+   return r.meta.changes?reply({ok:true}):fail('Заказ не найден или это действие недоступно для его статуса.',409);
  }
  if(path==='/api/admin/booking-state'&&method==='GET')return reply(await bookingState(env));
  if(path==='/api/admin/booking-email-settings'&&method==='POST'){
@@ -450,7 +459,7 @@ async function api(req,env,ctx,url){
  }
  if(path==='/api/admin/dashboard'&&method==='GET'){
    await expireBankHolds(env.DB);
-   const [slots,bookings,unreadMessages]=await Promise.all([env.DB.prepare('SELECT * FROM slots ORDER BY start_at LIMIT 1000').all(),env.DB.prepare('SELECT b.*,EXISTS(SELECT 1 FROM portal_verified_bookings pv WHERE pv.booking_id=b.id AND pv.email=lower(trim(b.email))) AS portal_email_verified,(SELECT COUNT(*) FROM portal_order_notes pn WHERE pn.booking_id=b.id AND pn.author=\'client\') AS customer_note_count,(SELECT COUNT(*) FROM portal_wish_proposals wp WHERE wp.booking_id=b.id AND wp.status=\'pending\') AS customer_pending_wish_count,bonus.code AS bonus_code,bonus_gift.expires AS bonus_expires,bonus_gift.state AS bonus_state,bonus_used.booking_id IS NOT NULL AS bonus_used,referral_bonus.code AS referral_code,referral_source.id AS referral_booking_id,referral_source.name AS referral_name,referral_source.city AS referral_city,referral_source.address AS referral_address,COALESCE(referral_original.requested_start,(SELECT old_start FROM booking_moves WHERE booking_id=referral_source.id ORDER BY created_at,id LIMIT 1),referral_slot.start_at) AS referral_requested_start,'+receiptStatusSql()+' AS receipt_mail,'+receiptStatusSql(true)+' AS receipt_preview,mail.stage AS receipt_stage,q.summary AS quote_summary,q.snapshot AS quote_snapshot,t.share,t.participants,i.number AS invoice_number,i.sent_at,p.number AS deposit_number,p.amount AS deposit_amount,p.refunded_amount AS deposit_refunded,p.status AS deposit_status,p.sent_at AS deposit_sent,p.due_date AS deposit_due,p.bank_note AS deposit_note,(SELECT COUNT(*) FROM stripe_checkouts c WHERE c.booking_id=b.id AND c.status=\'paid\') AS stripe_paid,s.start_at,s.end_at,d.price,d.notes,d.final_status,g.guest_count,g.guest_names,g.program_notes FROM bookings b LEFT JOIN booking_bonuses bonus ON bonus.source_booking_id=b.id LEFT JOIN gift_codes bonus_gift ON bonus_gift.code=bonus.code LEFT JOIN gift_redemptions bonus_used ON bonus_used.code=bonus.code LEFT JOIN gift_redemptions referral_used ON referral_used.booking_id=b.id LEFT JOIN booking_bonuses referral_bonus ON referral_bonus.code=referral_used.code LEFT JOIN bookings referral_source ON referral_source.id=referral_bonus.source_booking_id LEFT JOIN slots referral_slot ON referral_slot.id=referral_source.slot_id LEFT JOIN portal_original_times referral_original ON referral_original.booking_id=referral_source.id LEFT JOIN booking_receipt_mail mail ON mail.booking_id=b.id AND mail.stage=(SELECT m.stage FROM booking_receipt_mail m WHERE m.booking_id=b.id ORDER BY m.stage=\'confirmed\' DESC LIMIT 1) JOIN slots s ON s.id=b.slot_id LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN booking_program g ON g.booking_id=b.id LEFT JOIN booking_quotes q ON q.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id LEFT JOIN invoices i ON i.booking_id=b.id LEFT JOIN prepayment_requests p ON p.booking_id=b.id ORDER BY s.start_at,b.created_at LIMIT 1000').all(),unreadCount(env.DB)]);
+   const [slots,bookings,unreadMessages]=await Promise.all([env.DB.prepare('SELECT * FROM slots ORDER BY start_at LIMIT 1000').all(),env.DB.prepare('SELECT b.*,(SELECT trashed_at FROM booking_trash tr WHERE tr.booking_id=b.id) AS trashed_at,EXISTS(SELECT 1 FROM portal_verified_bookings pv WHERE pv.booking_id=b.id AND pv.email=lower(trim(b.email))) AS portal_email_verified,(SELECT COUNT(*) FROM portal_order_notes pn WHERE pn.booking_id=b.id AND pn.author=\'client\') AS customer_note_count,(SELECT COUNT(*) FROM portal_wish_proposals wp WHERE wp.booking_id=b.id AND wp.status=\'pending\') AS customer_pending_wish_count,bonus.code AS bonus_code,bonus_gift.expires AS bonus_expires,bonus_gift.state AS bonus_state,bonus_used.booking_id IS NOT NULL AS bonus_used,referral_bonus.code AS referral_code,referral_source.id AS referral_booking_id,referral_source.name AS referral_name,referral_source.city AS referral_city,referral_source.address AS referral_address,COALESCE(referral_original.requested_start,(SELECT old_start FROM booking_moves WHERE booking_id=referral_source.id ORDER BY created_at,id LIMIT 1),referral_slot.start_at) AS referral_requested_start,'+receiptStatusSql()+' AS receipt_mail,'+receiptStatusSql(true)+' AS receipt_preview,mail.stage AS receipt_stage,q.summary AS quote_summary,q.snapshot AS quote_snapshot,t.share,t.participants,i.number AS invoice_number,i.sent_at,p.number AS deposit_number,p.amount AS deposit_amount,p.refunded_amount AS deposit_refunded,p.status AS deposit_status,p.sent_at AS deposit_sent,p.due_date AS deposit_due,p.bank_note AS deposit_note,(SELECT COUNT(*) FROM stripe_checkouts c WHERE c.booking_id=b.id AND c.status=\'paid\') AS stripe_paid,s.start_at,s.end_at,d.price,d.notes,d.final_status,g.guest_count,g.guest_names,g.program_notes FROM bookings b LEFT JOIN booking_bonuses bonus ON bonus.source_booking_id=b.id LEFT JOIN gift_codes bonus_gift ON bonus_gift.code=bonus.code LEFT JOIN gift_redemptions bonus_used ON bonus_used.code=bonus.code LEFT JOIN gift_redemptions referral_used ON referral_used.booking_id=b.id LEFT JOIN booking_bonuses referral_bonus ON referral_bonus.code=referral_used.code LEFT JOIN bookings referral_source ON referral_source.id=referral_bonus.source_booking_id LEFT JOIN slots referral_slot ON referral_slot.id=referral_source.slot_id LEFT JOIN portal_original_times referral_original ON referral_original.booking_id=referral_source.id LEFT JOIN booking_receipt_mail mail ON mail.booking_id=b.id AND mail.stage=(SELECT m.stage FROM booking_receipt_mail m WHERE m.booking_id=b.id ORDER BY m.stage=\'confirmed\' DESC LIMIT 1) JOIN slots s ON s.id=b.slot_id LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN booking_program g ON g.booking_id=b.id LEFT JOIN booking_quotes q ON q.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id LEFT JOIN invoices i ON i.booking_id=b.id LEFT JOIN prepayment_requests p ON p.booking_id=b.id ORDER BY s.start_at,b.created_at LIMIT 1000').all(),unreadCount(env.DB)]);
    return reply({fares:await fareSettings(env),slots:slots.results||[],bookings:bookings.results||[],unreadMessages,content:await getContent(env)});
  }
  if(path==='/api/admin/content'&&method==='POST'){const value=normalizeContent(await parse(req));await env.DB.prepare("INSERT INTO content(key,value) VALUES('site',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(value)).run();return reply({ok:true,content:value});}
@@ -500,6 +509,54 @@ async function api(req,env,ctx,url){
    return r.meta.changes?reply({ok:true}):fail('Переход недоступен.',409);
  }
  if(path==='/api/admin/bookings/delete'&&method==='POST'){
+   const {id:input}=await parse(req),id=clean(input,80);
+   if(!id)return fail('Выберите заказ.');
+   const result=await env.DB.prepare(`INSERT INTO booking_trash(booking_id,trashed_at)
+    SELECT b.id,? FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id
+    WHERE b.id=? AND (b.status='declined' OR d.final_status='cancelled')
+    AND NOT EXISTS(SELECT 1 FROM invoices WHERE booking_id=b.id)
+    AND NOT EXISTS(SELECT 1 FROM prepayment_requests WHERE booking_id=b.id)
+    AND NOT EXISTS(SELECT 1 FROM stripe_checkouts WHERE booking_id=b.id)
+    AND NOT EXISTS(SELECT 1 FROM cash_receipts WHERE booking_id=b.id)
+    AND NOT EXISTS(SELECT 1 FROM trip_shares WHERE booking_id=b.id)
+    AND NOT EXISTS(SELECT 1 FROM booking_bonuses WHERE source_booking_id=b.id)
+    ON CONFLICT DO NOTHING`).bind(now(),id).run();
+   return result.meta.changes?reply({ok:true}):fail('Можно переместить только отменённый или отклонённый заказ без финансовых документов, поездки и выданного промокода.',409);
+ }
+ if(path==='/api/admin/bookings/untrash'&&method==='POST'){
+   const {id:input}=await parse(req),id=clean(input,80);
+   const result=await env.DB.prepare('DELETE FROM booking_trash WHERE booking_id=?').bind(id).run();
+   return result.meta.changes?reply({ok:true}):fail('Заказа уже нет в корзине.',409);
+ }
+ if(path==='/api/admin/bookings/restore'&&method==='POST'){
+   const {id:input}=await parse(req),id=clean(input,80);
+   if(!id)return fail('Выберите заказ.');
+   const available=`s.id=b.slot_id AND ((s.status='open' AND s.booking_id IS NULL) OR (s.status='reserved' AND s.booking_id=b.id))
+    AND NOT EXISTS(SELECT 1 FROM bookings other LEFT JOIN booking_details od ON od.booking_id=other.id
+     WHERE other.slot_id=b.slot_id AND other.id<>b.id AND other.status IN('pending','confirmed') AND od.final_status IS NULL)
+    AND NOT EXISTS(SELECT 1 FROM booking_trash WHERE booking_id=b.id)
+    AND NOT EXISTS(SELECT 1 FROM invoices WHERE booking_id=b.id)
+    AND NOT EXISTS(SELECT 1 FROM prepayment_requests WHERE booking_id=b.id)
+    AND NOT EXISTS(SELECT 1 FROM stripe_checkouts WHERE booking_id=b.id)
+    AND NOT EXISTS(SELECT 1 FROM cash_receipts WHERE booking_id=b.id)
+    AND NOT EXISTS(SELECT 1 FROM trip_shares WHERE booking_id=b.id)`;
+   const outcomes=await env.DB.batch([
+    env.DB.prepare(`UPDATE booking_details SET final_status=NULL
+     WHERE booking_id=? AND final_status IN('completed','cancelled') AND EXISTS(
+      SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=booking_details.booking_id
+      AND b.status IN('pending','confirmed') AND `+available+`
+      AND (booking_details.final_status='completed' OR NOT EXISTS(
+       SELECT 1 FROM booking_quotes q WHERE q.booking_id=b.id AND COALESCE(json_extract(q.snapshot,'$.discount'),0)>0
+       AND NOT EXISTS(SELECT 1 FROM gift_redemptions WHERE booking_id=b.id))))`).bind(id),
+    env.DB.prepare(`UPDATE bookings SET status='pending' WHERE id=? AND status='declined'
+      AND NOT EXISTS(SELECT 1 FROM booking_details WHERE booking_id=bookings.id AND final_status IS NOT NULL)
+      AND EXISTS(SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=bookings.id AND `+available+`
+       AND NOT EXISTS(SELECT 1 FROM booking_quotes q WHERE q.booking_id=b.id AND COALESCE(json_extract(q.snapshot,'$.discount'),0)>0
+        AND NOT EXISTS(SELECT 1 FROM gift_redemptions WHERE booking_id=b.id)))`).bind(id)
+   ]);
+   return outcomes.some(x=>x.meta.changes)?reply({ok:true}):fail('Заказ не возвращён. Проверьте: время свободно, заказ не в корзине, нет финансовых документов и скидка не была освобождена.',409);
+ }
+ if(path==='/api/admin/bookings/purge'&&method==='POST'){
    const body=await parse(req),id=clean(body?.id,80);
    if(!id)return fail('Выберите заказ.');
    try{
@@ -509,7 +566,7 @@ async function api(req,env,ctx,url){
       return fail('Удаление запрещено: по заказу сохранены финансовые документы или поездка.',409);
      if(await env.DB.prepare('SELECT 1 FROM booking_bonuses WHERE source_booking_id=?').bind(id).first())
       return fail('Заказ связан с подарочным промокодом. Оставьте его в архиве, чтобы сохранить историю рекомендаций.',409);
-     const r=await env.DB.prepare('DELETE FROM bookings WHERE id=?').bind(id).run();
+     const r=await env.DB.prepare('DELETE FROM bookings WHERE id=? AND EXISTS(SELECT 1 FROM booking_trash WHERE booking_id=bookings.id)').bind(id).run();
      return r.meta.changes?reply({ok:true}):fail('Заказ уже удалён или не найден.',404);
    }catch(e){
      const msg=String(e?.message||e);

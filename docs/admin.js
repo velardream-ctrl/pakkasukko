@@ -1,9 +1,10 @@
+import {appendOrderHistoryActions} from './order-history-admin.js?v=1';
 import {reconcileCards,localDraft,markControlValues} from './admin-live.js?v=1';
 import {appendCashReceipt} from './cash-receipt-admin.js?v=1';
 import {appendBookingPrice,appendTripGroup} from './booking-price-admin.js?v=1';
 import {checkAdminRelease,adminReleaseUrl} from './admin-update.js?v=2';
 import {appendCustomerNotes} from './customer-notes-admin.js?v=5-live-communication';
-import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,bookingDisclosure} from './admin-shell.js?v=8';
+import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,bookingDisclosure} from './admin-shell.js?v=9-order-history';
 import {mountMailbox} from './mailbox-admin.js?v=2';
 import {giftKinds} from './gift-codes.js';
 import {appendBookingReferral,focusReferralBooking,referralCardId} from './booking-referral.js?v=2';
@@ -15,7 +16,7 @@ import {applyBrand} from './site.js';
 import {musicAdmin} from './music-admin.js';
 import {holidayRules,validFare,validHolidayRule,bookingPaymentMode} from './fares.js?v=75';
 import {nextAnnualISO,endAnnualISO,isoToAnnual,compareHolidayRules,shiftEndForNewStart} from './holiday-calendar.js?v=59';
-import {renderVideoOrders} from './video-admin.js?v=4-live';
+import {renderVideoOrders} from './video-admin.js?v=5-history';
 import {moveControls,slotControls} from './reschedule-panel.js';
 
 const $=id=>document.getElementById(id);
@@ -536,6 +537,11 @@ function render({live=false,skipCalendar=false}={}){
   card.addEventListener('toggle',()=>{if(!card.open&&card.dataset.deferred==='1'&&!localDraft(card))render({live:true,skipCalendar:localDraft($('slotList'))});});
   textBlock(item,'p','Телефон: '+v.phone+' · Email: '+(v.email||'—'));
   textBlock(item,'p','Адрес: '+v.city+', '+v.address);
+  if(v.trashed_at){
+   appendOrderHistoryActions(item,{id:v.id,trashed:true,base:'/api/admin/bookings/',request,refresh:reload});
+   b.append(card);continue;
+  }
+
   const pin=JSON.parse(v.quote_snapshot||'{}').destinationPin;if(pin&&Number.isFinite(pin.lat)&&Number.isFinite(pin.lng)){const a=el('a','Открыть точку на карте ↗');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pin.lat+','+pin.lng);a.target='_blank';a.rel='noopener noreferrer';item.append(a);}
   if(v.receipt_mail){
    const labels={pending:'Ожидает решения владельца',failed:'Ошибка отправки',accepted:'Принято почтовым сервисом',review:'Проверьте отправку в Resend. Срок безопасного повтора истёк.'};
@@ -627,34 +633,8 @@ function render({live=false,skipCalendar=false}={}){
    }
    button(item,'Сохранить детали',async()=>{try{await request('/api/admin/bookings/details','POST',{id:v.id,...Object.fromEntries(Object.entries(values).map(([k,i])=>[k,i.value]))});await reload();}catch(e){alert(e.message);}});
   }
-  if(v.final_status==='cancelled'||v.status==='declined'){
-   if(v.invoice_number!=null||v.deposit_number!=null||v.share!=null)textBlock(item,'p','Удаление недоступно: сохранены финансовые документы или расчёт поездки.','muted');
-   else{
-    const controls=el('div',undefined,'admin-actions');
-    const statusLine=textBlock(item,'p','','status');statusLine.setAttribute('role','status');
-    const remove=button(controls,'Удалить заказ',()=>{
-     remove.hidden=true;confirmRemove.hidden=false;cancelRemove.hidden=false;
-     statusLine.textContent='Удалить только этот отменённый заказ? Это действие нельзя отменить.';
-     confirmRemove.focus();
-    },'decline');
-    const cancelRemove=button(controls,'Не удалять',()=>{
-     remove.hidden=false;confirmRemove.hidden=true;cancelRemove.hidden=true;statusLine.textContent='Удаление отменено.';remove.focus();
-    });
-    const confirmRemove=button(controls,'Удалить окончательно',async()=>{
-     confirmRemove.disabled=true;cancelRemove.disabled=true;card.setAttribute('aria-busy','true');
-     statusLine.textContent='Удаляем заказ…';
-     try{
-      await request('/api/admin/bookings/delete','POST',{id:v.id});
-      if(state)state.bookings=state.bookings.filter(row=>row.id!==v.id);
-      card.remove();applyOrderFilter(document,orderFilterFromHash(location.hash));
-      if(state)updateAdminOverview(document,state);updateStatus('Заказ удалён.');scheduleLive(0);
-     }catch(e){
-      if(e.status===404){card.remove();if(state){state.bookings=state.bookings.filter(row=>row.id!==v.id);updateAdminOverview(document,state);}applyOrderFilter(document,orderFilterFromHash(location.hash));scheduleLive(0);return;}
-      statusLine.textContent='Заказ остался в архиве. '+e.message;statusLine.classList.add('error');
-     }finally{card.removeAttribute('aria-busy');confirmRemove.disabled=false;cancelRemove.disabled=false;}
-    },'decline');
-    confirmRemove.hidden=true;cancelRemove.hidden=true;item.append(controls);
-   }
+  if(v.final_status||v.status==='declined'){
+   appendOrderHistoryActions(item,{id:v.id,trashed:false,canTrash:v.final_status==='cancelled'||v.status==='declined',base:'/api/admin/bookings/',request,refresh:reload});
   }
   moveControls(item,v,state.slots,request,reload);
   prepaymentControls(item,v,request,reload,stripeConnection);
