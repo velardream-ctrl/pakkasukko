@@ -148,6 +148,14 @@ $('refreshPrice').onclick=()=>refreshPrice(true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPrice();});
 window.setInterval(()=>{if(!document.hidden)refreshPrice();},15000);
 
+function drawVisitAcknowledgement(order){
+ const show=order?.status==='confirmed'&&order.final_status==='completed';
+ const confirmedAt=order?.visit_acknowledgement?.confirmed_at;
+ $('visitAckPanel').hidden=!show;
+ $('visitAckConfirm').hidden=Boolean(confirmedAt);
+ $('visitAckConfirm').disabled=false;
+ say($('visitAckStatus'),show&&confirmedAt?'Вы подтвердили, что визитом довольны: '+instant(confirmedAt)+' (Финляндия).':'');
+}
 function drawOrder(order,focus){
  mode('detail');say(status);paintPrice(order.price);
  $('number').textContent='Заявка № '+order.id.slice(0,8).toUpperCase();
@@ -163,6 +171,7 @@ function drawOrder(order,focus){
  if(order.duration_minutes)add('Длительность',order.duration_minutes+' мин.');
  add('Имя',order.name);add('Email',order.email);add('Телефон',order.phone);add('Адрес',[order.city,order.address].filter(Boolean).join(', '));
  $('originalMessage').textContent=order.message||'В исходной заявке дополнительные пожелания не указаны.';
+ drawVisitAcknowledgement(order);
  bonusCode=order.bonus?.code||'';
  $('bonusPanel').hidden=!bonusCode&&!order.friend_gift_pending;
  $('bonusActive').hidden=!bonusCode;
@@ -201,6 +210,16 @@ async function open(id,{focus=false}={}){
   if(version===view)drawOrder(order,focus);
  }catch(error){if(version===view){if(error.status===401){selected=null;authScreen();}say(status,error.message,true);}}
 }
+$('visitAckConfirm').onclick=async()=>{
+ const id=selected, currentView=view, button=$('visitAckConfirm');
+ if(!id||button.hidden||button.disabled||$('visitAckPanel').hidden)return;
+ button.disabled=true;
+ try{
+  const {visit_acknowledgement}=await request('/acknowledge-visit',{id,acknowledged:true});
+  if(selected===id&&view===currentView)drawVisitAcknowledgement({status:'confirmed',final_status:'completed',visit_acknowledgement});
+ }catch(error){if(selected===id&&view===currentView)say($('visitAckStatus'),error.message,true);}
+ finally{if(selected===id&&view===currentView)button.disabled=false;}
+};
 $('copyBonus').onclick=async()=>{
  if(!bonusCode)return;
  try{await navigator.clipboard.writeText(bonusCode);say($('bonusStatus'),'Код скопирован.');}
@@ -221,7 +240,7 @@ $('linkLogin').onclick=async()=>{
  catch(error){say(status,error.message,true);}finally{button.disabled=false;}
 };
 $('logout').onclick=async()=>{
- try{await request('/logout',{});selected=null;view++;$('notes').replaceChildren();$('wishProposals').replaceChildren();$('wishDeadline').textContent='';$('meetingNotes').replaceChildren();$('details').replaceChildren();$('originalMessage').textContent='';$('wish').value='';$('bonusText').value='';bonusCode='';$('orders').replaceChildren();authScreen();say(status,'Вы вышли из личного кабинета.');}
+ try{await request('/logout',{});selected=null;view++;drawVisitAcknowledgement(null);$('notes').replaceChildren();$('wishProposals').replaceChildren();$('wishDeadline').textContent='';$('meetingNotes').replaceChildren();$('details').replaceChildren();$('originalMessage').textContent='';$('wish').value='';$('bonusText').value='';bonusCode='';$('orders').replaceChildren();authScreen();say(status,'Вы вышли из личного кабинета.');}
  catch(error){say(status,error.message,true);}
 };
 $('back').onclick=()=>{ $('wish').value='';say($('wishStatus'));showList(); };
