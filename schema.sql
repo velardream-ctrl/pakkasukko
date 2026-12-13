@@ -226,3 +226,32 @@ CREATE TABLE IF NOT EXISTS booking_receipt_mail (
   preview_first_attempt INTEGER,
   PRIMARY KEY(booking_id,stage)
 );
+
+-- A loyalty bonus is independent from prepaid certificates or ordinary coupons.
+CREATE TABLE IF NOT EXISTS booking_bonuses (
+ source_booking_id TEXT PRIMARY KEY REFERENCES bookings(id),
+ code TEXT UNIQUE NOT NULL REFERENCES gift_codes(code),
+ expires_unix INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS booking_bonus_expiry
+BEFORE INSERT ON gift_redemptions
+WHEN EXISTS(SELECT 1 FROM booking_bonuses a WHERE a.code=NEW.code AND a.expires_unix<=unixepoch('now'))
+BEGIN
+ SELECT RAISE(ABORT,'gift code unavailable');
+END;
+-- Return only loyalty discounts after a rejected or cancelled reservation.
+CREATE TRIGGER IF NOT EXISTS booking_bonus_release_on_declined
+AFTER UPDATE OF status ON bookings WHEN NEW.status='declined'
+BEGIN
+ DELETE FROM gift_redemptions WHERE booking_id=NEW.id AND code IN(SELECT code FROM booking_bonuses);
+END;
+CREATE TRIGGER IF NOT EXISTS booking_bonus_release_on_cancel
+AFTER INSERT ON booking_details WHEN NEW.final_status='cancelled'
+BEGIN
+ DELETE FROM gift_redemptions WHERE booking_id=NEW.booking_id AND code IN(SELECT code FROM booking_bonuses);
+END;
+CREATE TRIGGER IF NOT EXISTS booking_bonus_release_on_cancel_update
+AFTER UPDATE OF final_status ON booking_details WHEN NEW.final_status='cancelled'
+BEGIN
+ DELETE FROM gift_redemptions WHERE booking_id=NEW.booking_id AND code IN(SELECT code FROM booking_bonuses);
+END;

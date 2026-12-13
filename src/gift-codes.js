@@ -10,13 +10,14 @@ export async function availableGiftCode(db, value) {
   if (!code) return null;
   return await db.prepare(`SELECT code,kind,value,expires FROM gift_codes
     WHERE code=? AND state IN ('gifted','published') AND (expires IS NULL OR expires>=date('now'))
+    AND NOT EXISTS (SELECT 1 FROM booking_bonuses WHERE code=gift_codes.code AND expires_unix<=unixepoch('now'))
     AND NOT EXISTS (SELECT 1 FROM gift_redemptions WHERE code=gift_codes.code)`).bind(code).first();
 }
 
 export async function giftAdmin(req, db, reply) {
   if (req.method === 'GET') {
-    const {results} = await db.prepare(`SELECT c.*, r.booking_id FROM gift_codes c
-      LEFT JOIN gift_redemptions r ON r.code=c.code ORDER BY c.created_at DESC LIMIT 300`).all();
+    const {results} = await db.prepare(`SELECT c.*, r.booking_id, a.source_booking_id AS bonus_origin FROM gift_codes c
+      LEFT JOIN gift_redemptions r ON r.code=c.code LEFT JOIN booking_bonuses a ON a.code=c.code ORDER BY c.created_at DESC LIMIT 300`).all();
     return reply({codes:results});
   }
   const input = await req.json();
