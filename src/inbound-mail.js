@@ -54,7 +54,7 @@ export async function receiveMail(req,env,reply,fail,fetchMail=(...args)=>fetch(
  try{
   const resp=await fetchMail('https://api.resend.com/emails/receiving/'+encodeURIComponent(sourceId),{
    headers:{Authorization:'Bearer '+env.RESEND_INBOUND_API_KEY,'User-Agent':'Pakkasukko/1.0',Accept:'application/json'},
-   redirect:'error',signal:AbortSignal.timeout(10000)
+   redirect:'manual',signal:AbortSignal.timeout(10000)
   });
   if(!resp.ok)return fail('Не удалось получить письмо из Resend (HTTP '+resp.status+').',502);
   message=await resp.json();
