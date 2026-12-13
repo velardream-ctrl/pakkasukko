@@ -101,3 +101,14 @@ export function appendSubmittedAt(card,createdAt){
  }else row.append('дата и время не указаны');
  card.append(row);
 }
+
+// The email badge describes the customer's action, not approval of the visit.
+export function appendBookingEmailStatus(header,stage){
+ if(stage!=='verify'&&stage!=='confirmed')return null;
+ const badge=header.ownerDocument.createElement('span');
+ const confirmed=stage==='confirmed';
+ badge.className='booking-email-badge '+(confirmed?'email-verified':'email-unverified');
+ badge.textContent=confirmed?'Клиент подтвердил заявку по email':'Клиент ещё не подтвердил заявку по email';
+ header.append(badge);
+ return badge;
+}

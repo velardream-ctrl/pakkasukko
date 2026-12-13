@@ -3,6 +3,20 @@ import {requestEmail,siteUrl} from './request-email.js';
 // Resend retains an idempotency key for 24 hours. Leave a margin for in-flight requests.
 const retryWindow = 23 * 60 * 60 * 1000;
 
+// Keep booking links valid through routine Worker redeploys. This key is private
+// to the confirmation flow and is never returned by settings endpoints.
+export async function bookingLinkKey(db,{create=false}={}){
+ const key='booking_mail_signing_key_v1';
+ let row=await db.prepare('SELECT value FROM booking_settings WHERE key=?').bind(key).first();
+ if(!row&&create){
+  const random=crypto.getRandomValues(new Uint8Array(32));
+  const value=Array.from(random,n=>n.toString(16).padStart(2,'0')).join('');
+  await db.prepare('INSERT INTO booking_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING').bind(key,value).run();
+  row=await db.prepare('SELECT value FROM booking_settings WHERE key=?').bind(key).first();
+ }
+ return /^[a-f0-9]{64}$/.test(row?.value||'')?row.value:null;
+}
+
 export async function dispatchReceipt(env, id, stage, recipient, mac) {
   const now = Date.now();
   const preview = recipient === 'owner';
@@ -26,8 +40,10 @@ export async function dispatchReceipt(env, id, stage, recipient, mac) {
   let state = 'failed';
   try {
     const payload = id+'.'+booking.expires;
-    const token = preview ? 'preview' : payload+'.'+await mac(env.SESSION_SECRET,'booking-confirm/'+payload);
-    const message = requestEmail(stage, booking.program, siteUrl+'/confirm-request.html#'+token);
+    const key = !preview && stage==='verify' ? await bookingLinkKey(env.DB,{create:true}) : null;
+    if(!preview&&stage==='verify'&&!key)throw Error('Missing booking signing key');
+    const token = key ? payload+'.'+await mac(key,'booking-confirm/'+payload) : 'preview';
+    const message = requestEmail(stage, booking.program, siteUrl+'/confirm-request.html#'+token, 'light', !preview&&stage==='verify'?id.slice(0,8).toUpperCase():'');
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       signal: AbortSignal.timeout(15000),

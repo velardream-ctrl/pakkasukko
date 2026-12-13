@@ -1,23 +1,37 @@
 let token;
-const button = document.querySelector('button');
-const status = document.querySelector('[role=status]');
+const button=document.getElementById('confirm-action');
+const status=document.getElementById('confirm-status');
+const title=document.getElementById('confirm-title');
+const intro=document.querySelector('.intro');
+function notice(text,state=''){
+ status.textContent=text;
+ status.dataset.state=state;
+}
 function readLink() {
-  token = location.hash.slice(1);
-  history.replaceState(null, '', location.pathname);
-  button.disabled = !token || token === 'preview';
-  status.textContent = token === 'preview' ? 'Вы открыли письмо для проверки оформления.' : token ? '' : 'Откройте ссылку из письма.';
+  token=location.hash.slice(1);
+  history.replaceState(null,'',location.pathname);
+  title.textContent='Вы отправили заявку?';
+  intro.hidden=false;
+  button.hidden=false;
+  button.disabled=!token||token==='preview';
+  notice(token==='preview'?'Вы открыли письмо для проверки оформления.':token?'':'Откройте ссылку из письма.');
 }
 readLink();
-window.addEventListener('hashchange', readLink);
-button.onclick = async () => {
-  button.disabled = true;
-  try {
-    const response = await fetch('/api/confirm-request', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token})});
-    const result = await response.json();
-    if (!response.ok) throw Error(result.error);
-    status.textContent = 'Заявка подтверждена вами. Дед Мороз свяжется с вами, чтобы согласовать дату и время.';
-  } catch (error) {
-    status.textContent = error.message;
-    button.disabled = false;
-  }
+window.addEventListener('hashchange',readLink);
+button.onclick=async()=>{
+ if(!token||token==='preview'||button.disabled)return;
+ button.disabled=true;
+ notice('Подтверждаем заявку…');
+ try{
+  const response=await fetch('/api/confirm-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});
+  const result=await response.json();
+  if(!response.ok||result.ok!==true)throw Error(result.error||'Подтверждение не удалось. Попробуйте ещё раз.');
+  title.textContent='Заявка подтверждена вами';
+  intro.hidden=true;
+  notice('Дед Мороз свяжется с вами, чтобы согласовать дату и время. Визит ещё не подтверждён, оплата не производилась.','success');
+  button.hidden=true;
+ }catch(error){
+  notice(error.message,'error');
+  button.disabled=false;
+ }
 };

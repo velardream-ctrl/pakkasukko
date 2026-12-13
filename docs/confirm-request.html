@@ -1,2 +1,28 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Подтверждение заявки · Pakkasukko</title></head>
-<body style="background:#fff3d6;color:#30211e;font:18px/1.5 Georgia,serif"><main style="max-width:38em;margin:8vh auto;padding:1em"><strong>Pakkasukko</strong><h1>Вы отправили заявку?</h1><p>Это подтверждает только авторство заявки. Дата и время ещё не согласованы. Оплата не производится.</p><button type="button" disabled>Да, это моя заявка</button><p role="status"></p></main><script type="module" src="./confirm-request.js"></script></body></html>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex,nofollow">
+<title>Подтверждение заявки · Pakkasukko</title>
+<link rel="icon" href="./assets/pakkasukko-medallion.png">
+<link rel="stylesheet" href="./confirm-request.css?v=1">
+</head>
+<body>
+<main class="letter" aria-labelledby="confirm-title">
+ <header class="masthead">
+  <img src="./assets/pakkasukko-medallion.png" alt="" width="68" height="68">
+  <div><p class="brand">PAKKASUKKO</p><p class="caption">Почта Деда Мороза</p></div>
+ </header>
+ <div class="ornament" aria-hidden="true">❄</div>
+ <h1 id="confirm-title">Вы отправили заявку?</h1>
+ <p class="intro">Подтвердите, что заявка действительно ваша. Дату и время визита мы согласуем отдельно. Оплата не производится.</p>
+ <button id="confirm-action" type="button" disabled>Да, это моя заявка</button>
+ <p id="confirm-status" class="notice" role="status" aria-live="polite"></p>
+ <footer><a class="return" href="./">Вернуться на сайт Pakkasukko</a></footer>
+</main>
+<script type="module" src="./confirm-request.js?v=2"></script>
+</body>
+</html>
