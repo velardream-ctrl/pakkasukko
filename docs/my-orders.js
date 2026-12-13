@@ -1,0 +1,146 @@
+const $=id=>document.getElementById(id);
+const status=$('status'), login=$('loginPanel'), list=$('listPanel'), detail=$('detailPanel');
+const base='/api/customer';
+let page=1,selected=null,view=0,bonusCode='';
+const fragment=location.hash.slice(1);
+if(fragment)history.replaceState(null,'',location.pathname);
+let signIn=/^[a-f0-9]{64}$/.test(fragment)?fragment:null;
+
+function line(tag,text,cls){
+ const node=document.createElement(tag);node.textContent=text;
+ if(cls)node.className=cls;
+ return node;
+}
+function say(node,text='',error=false){node.textContent=text;node.classList.toggle('error',error);}
+function mode(current){
+ login.hidden=current!=='login';list.hidden=current!=='list';detail.hidden=current!=='detail';
+ $('logout').hidden=current==='login';
+}
+async function request(path,data){
+ const response=await fetch(base+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json'},
+  body:data?JSON.stringify(data):undefined,credentials:'same-origin',cache:'no-store'});
+ const payload=await response.json().catch(()=>({}));
+ if(!response.ok){const e=Error(payload.error||'Не удалось загрузить данные. Попробуй ещё раз.');e.status=response.status;throw e;}
+ return payload;
+}
+function authScreen(){
+ mode('login');
+ $('linkLogin').hidden=!signIn;
+ $('newLink').hidden=!signIn;
+ $('loginForm').hidden=Boolean(signIn);
+}
+const fmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Helsinki',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+const stamp=v=>{
+ if(!v)return '—';
+ const [ymd,channel]=String(v).split('T');
+ return ymd.split('-').reverse().join('.')+(channel?' · '+channel.slice(0,5):'');
+};
+const instant=v=>{const d=new Date(v);return Number.isNaN(+d)?'':fmt.format(d);};
+function label(order){
+ if(order.final_status==='cancelled')return ['Заявка отменена','closed'];
+ if(order.final_status==='completed')return ['Визит состоялся','ok'];
+ if(order.status==='declined')return ['Заявка отклонена','closed'];
+ if(order.status==='confirmed')return ['Визит подтверждён','ok'];
+ return ['Ожидает согласования',''];
+}
+async function showList(){
+ const version=++view;
+ selected=null;
+ say(status,'Загружаем заявки…');
+ try{
+  const result=await request('/orders?page='+page);
+  if(version!==view)return;
+  mode('list');say(status);$('orders').replaceChildren();$('empty').hidden=result.orders.length!==0;
+  $('paging').hidden=!result.hasMore&&page===1;$('page').textContent=String(page);
+  $('prev').disabled=page===1;$('next').disabled=!result.hasMore;
+  for(const order of result.orders){
+   const item=line('li',''),button=line('button',order.service,'order-row');
+   button.type='button';button.append(line('span',stamp(order.start_at)+' · '+label(order)[0]));
+   button.onclick=()=>open(order.id,{focus:true});
+   item.append(button);$('orders').append(item);
+  }
+ }catch(error){
+  if(version!==view)return;
+  if(error.status===401){say(status);authScreen();}else say(status,error.message,true);
+ }
+}
+function noteCard(note){
+ const header=note.kind==='meeting'?'Дед Мороз · инструкция по встрече':note.author==='owner'?'Дед Мороз · дополнение':'Ты · пожелание';
+ const node=line('article','','note '+(note.author==='owner'?'owner':'client'));
+ node.append(line('strong',header),line('div','','note-date'),line('p',note.body));
+ node.querySelector('.note-date').append(line('small',instant(note.created_at)));
+ return node;
+}
+function drawOrder(order,focus){
+ mode('detail');say(status);
+ $('number').textContent='Заявка № '+order.id.slice(0,8).toUpperCase();
+ $('program').textContent=order.service;
+ const [caption,mood]=label(order);
+ $('visitStatus').textContent=caption;$('visitStatus').className='pill '+mood;
+ $('statusExplanation').textContent=mood?'':'Заявка подтверждена по email. Дата и время визита ещё не согласованы.';
+ $('details').replaceChildren();
+ const add=(name,value)=>{if(value)$('details').append(line('dt',name),line('dd',value));};
+ add('Запрошенное время',stamp(order.requested_start)+'–'+(order.requested_end||'').slice(11,16));
+ if(order.status==='confirmed'&&order.final_status!=='cancelled')add('Время визита',stamp(order.start_at)+'–'+(order.end_at||'').slice(11,16));
+ if(order.cast)add('Состав программы',order.cast);
+ if(order.duration_minutes)add('Продолжительность',order.duration_minutes+' мин.');
+ add('Имя',order.name);add('Email',order.email);add('Телефон',order.phone);add('Адрес',[order.city,order.address].filter(Boolean).join(', '));
+ $('originalMessage').textContent=order.message||'В исходной заявке дополнительные пожелания не указаны.';
+ bonusCode=order.bonus?.code||'';
+ $('bonusPanel').hidden=!bonusCode;
+ $('bonusText').value='';
+ say($('bonusStatus'));
+ if(bonusCode){
+  const expires=order.bonus.expires.split('-').reverse().join('.');
+  $('bonusExpiry').textContent='Один заказ, до '+expires+' включительно по времени Финляндии. Используй сам или подари другу.';
+  $('bonusText').value='Подарок от Pakkasukko: скидка 5 € на один заказ. Код '+bonusCode+'. Действует до '+expires+' включительно. Введи код при заказе: '+location.origin+'/#booking';
+ }
+ const meeting=order.notes.filter(n=>n.kind==='meeting');
+ const updates=order.notes.filter(n=>n.kind!=='meeting');
+ $('meetingPanel').hidden=meeting.length===0;$('meetingNotes').replaceChildren(...meeting.map(noteCard));
+ $('notes').replaceChildren(...updates.map(noteCard));$('noNotes').hidden=updates.length!==0;
+ $('wishForm').hidden=Boolean(order.final_status)||!['pending','confirmed'].includes(order.status);
+ if(focus)$('program').focus();
+}
+async function open(id,{focus=false}={}){
+ const version=++view;selected=id;say(status,'Открываем заявку…');
+ try{
+  const {order}=await request('/order?id='+encodeURIComponent(id));
+  if(version===view)drawOrder(order,focus);
+ }catch(error){if(version===view){if(error.status===401){selected=null;authScreen();}say(status,error.message,true);}}
+}
+$('copyBonus').onclick=async()=>{
+ if(!bonusCode)return;
+ try{await navigator.clipboard.writeText(bonusCode);say($('bonusStatus'),'Код скопирован.');}
+ catch{const box=$('bonusText');const start=box.value.indexOf(bonusCode);box.focus();box.setSelectionRange(start,start+bonusCode.length);say($('bonusStatus'),'Код выделен: его можно скопировать.');}
+};
+$('loginForm').onsubmit=async event=>{
+ event.preventDefault();const button=event.submitter;button.disabled=true;
+ try{
+  await request('/request-link',{email:$('email').value});
+  say(status,'Если к этому email привязана подтверждённая заявка, ссылка придёт на почту. Проверь также папку «Спам».');
+ }catch(error){say(status,error.message,true);}finally{button.disabled=false;}
+};
+$('newLink').onclick=()=>{signIn=null;authScreen();say(status);};
+$('linkLogin').onclick=async()=>{
+ if(!signIn)return;
+ const button=$('linkLogin');button.disabled=true;
+ try{await request('/redeem',{token:signIn});signIn=null;await showList();}
+ catch(error){say(status,error.message,true);}finally{button.disabled=false;}
+};
+$('logout').onclick=async()=>{
+ try{await request('/logout',{});selected=null;view++;$('notes').replaceChildren();$('meetingNotes').replaceChildren();$('details').replaceChildren();$('originalMessage').textContent='';$('wish').value='';$('bonusText').value='';bonusCode='';$('orders').replaceChildren();authScreen();say(status,'Ты вышел из личного кабинета.');}
+ catch(error){say(status,error.message,true);}
+};
+$('back').onclick=()=>{ $('wish').value='';say($('wishStatus'));showList(); };
+$('prev').onclick=()=>{if(page>1){page--;showList();}};
+$('next').onclick=()=>{page++;showList();};
+$('wishForm').onsubmit=async event=>{
+ event.preventDefault();
+ const id=selected,button=event.submitter,body=$('wish').value;
+ if(!id)return;
+ button.disabled=true;
+ try{await request('/add-note',{id,body});if(selected===id){$('wish').value='';say($('wishStatus'),'Пожелание добавлено.');await open(id);}}
+ catch(error){say($('wishStatus'),error.message,true);}finally{button.disabled=false;}
+};
+if(signIn)authScreen();else{authScreen();showList();}

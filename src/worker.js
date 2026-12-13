@@ -1,4 +1,5 @@
 import {receiveMail} from './inbound-mail.js';
+import {customerAPI,ownerPortalNotes,inviteToPortal} from './customer-portal.js';
 import {listMailbox,mailDetail,mailAction,markAllRead,unreadCount,saveSent,mailFiles} from './mailbox.js';
 import {requestEmail,siteUrl} from './request-email.js';
 import {dispatchReceipt,receiptStatusSql,bookingLinkKey} from './booking-receipt-mail.js';
@@ -104,6 +105,7 @@ async function emailOwner(env,subject,body){try{await sendOwnerEmail(env,subject
 function csv(rows,keys,filename){const lines=[keys.map(csvCell).join(';'),...rows.map(row=>keys.map(k=>csvCell(row[k])).join(';'))];return new Response('\uFEFF'+lines.join('\r\n'),{headers:{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="'+filename+'"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});}
 async function api(req,env,ctx,url){
  const path=url.pathname,method=req.method;
+ if(path.startsWith('/api/customer/'))return customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send:sendEmail,limit:rateLimit});
   if(path==='/api/stripe/webhook'&&method==='POST')return stripeWebhook(req,env,reply);
  if(path==='/api/mail/resend-inbound'&&method==='POST')return receiveMail(req,env,reply,fail);
  if(path.startsWith('/api/advance/'))return publicAdvance(req,env,url,reply,mac,same,emailOwner);
@@ -244,7 +246,8 @@ async function api(req,env,ctx,url){
      const detailCore=slots.length===1?describe(saved):'Визит '+(index+1)+'/'+slots.length+artists+holiday+' · Программа '+(saved.base==null?'по согласованию':euros(saved.base))+' · Доля дороги '+(saved.travel==null?'по согласованию':euros(saved.travel))+' · Итого '+(saved.total==null?'по согласованию':euros(saved.total));
      const detail=detailCore+(destinationPin?' · Место отмечено на карте: '+pinLink(destinationPin):'')+(saved.prepayment?' · Предоплата '+euros(saved.prepayment.amount):'');
      statements.push(env.DB.prepare("INSERT INTO bookings(id,slot_id,service,name,phone,email,city,address,message,status,created_at) VALUES(?,(SELECT id FROM slots WHERE id=? AND status='open' AND NOT EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.slot_id=slots.id AND b.status IN('pending','confirmed') AND d.final_status IS NULL)),?,?,?,?,?,?,?,'pending',?)").bind(id,slot.id,b.service,b.name,b.phone,b.email,b.city,order.address,b.message,now()),
-       env.DB.prepare("INSERT INTO booking_quotes(booking_id,snapshot,summary) VALUES(?,?,?)").bind(id,JSON.stringify(saved),detail));
+       env.DB.prepare("INSERT INTO booking_quotes(booking_id,snapshot,summary) VALUES(?,?,?)").bind(id,JSON.stringify(saved),detail),
+       env.DB.prepare("INSERT INTO portal_original_times(booking_id,requested_start,requested_end) VALUES(?,?,?)").bind(id,slot.start_at,slot.end_at));
      if(gift)statements.push(env.DB.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').bind(gift.code,id,now()));
      let paymentUrl;
      if(autoEligible&&payment){const doc=autoAdvanceDocument({seller,order,serviceId,slot,quote:saved,hours:fares.prepayments.holdHours||24});const access=await createAdvanceAccess();doc.accessDigest=access.digest;statements.push(...advanceStatements(env.DB,id,doc,now()));paymentUrl='/api/advance/view?id='+id+'&token='+access.token;}
@@ -295,6 +298,8 @@ async function api(req,env,ctx,url){
    return reply({ok:true},200,{'Set-Cookie':'pakkasukko_session=; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=0'});
  }
  if(!await adminOK(req,env))return fail('Необходим вход владельца.',401);
+ if(path==='/api/admin/bookings/customer-notes')return ownerPortalNotes(req,env.DB,url,{parse,reply,fail});
+ if(path==='/api/admin/bookings/portal-invite'&&method==='POST')return inviteToPortal(req,env,{parse,reply,fail,send:sendEmail,limit:rateLimit});
  if(path==='/api/admin/request-email-sample'&&method==='POST'){
    const {stage,key,theme='light'}=await parse(req);
    if(!['light','dark'].includes(theme))return fail('Выберите оформление письма.',400);
@@ -430,7 +435,7 @@ async function api(req,env,ctx,url){
  }
  if(path==='/api/admin/dashboard'&&method==='GET'){
    await expireBankHolds(env.DB);
-   const [slots,bookings,unreadMessages]=await Promise.all([env.DB.prepare('SELECT * FROM slots ORDER BY start_at LIMIT 1000').all(),env.DB.prepare('SELECT b.*,bonus.code AS bonus_code,bonus_gift.expires AS bonus_expires,bonus_gift.state AS bonus_state,bonus_used.booking_id IS NOT NULL AS bonus_used,'+receiptStatusSql()+' AS receipt_mail,'+receiptStatusSql(true)+' AS receipt_preview,mail.stage AS receipt_stage,q.summary AS quote_summary,q.snapshot AS quote_snapshot,t.share,t.participants,i.number AS invoice_number,i.sent_at,p.number AS deposit_number,p.amount AS deposit_amount,p.refunded_amount AS deposit_refunded,p.status AS deposit_status,p.sent_at AS deposit_sent,p.due_date AS deposit_due,p.bank_note AS deposit_note,(SELECT COUNT(*) FROM stripe_checkouts c WHERE c.booking_id=b.id AND c.status=\'paid\') AS stripe_paid,s.start_at,s.end_at,d.price,d.notes,d.final_status,g.guest_count,g.guest_names,g.program_notes FROM bookings b LEFT JOIN booking_bonuses bonus ON bonus.source_booking_id=b.id LEFT JOIN gift_codes bonus_gift ON bonus_gift.code=bonus.code LEFT JOIN gift_redemptions bonus_used ON bonus_used.code=bonus.code LEFT JOIN booking_receipt_mail mail ON mail.booking_id=b.id AND mail.stage=(SELECT m.stage FROM booking_receipt_mail m WHERE m.booking_id=b.id ORDER BY m.stage=\'confirmed\' DESC LIMIT 1) JOIN slots s ON s.id=b.slot_id LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN booking_program g ON g.booking_id=b.id LEFT JOIN booking_quotes q ON q.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id LEFT JOIN invoices i ON i.booking_id=b.id LEFT JOIN prepayment_requests p ON p.booking_id=b.id ORDER BY s.start_at,b.created_at LIMIT 1000').all(),unreadCount(env.DB)]);
+   const [slots,bookings,unreadMessages]=await Promise.all([env.DB.prepare('SELECT * FROM slots ORDER BY start_at LIMIT 1000').all(),env.DB.prepare('SELECT b.*,EXISTS(SELECT 1 FROM portal_verified_bookings pv WHERE pv.booking_id=b.id AND pv.email=lower(trim(b.email))) AS portal_email_verified,(SELECT COUNT(*) FROM portal_order_notes pn WHERE pn.booking_id=b.id AND pn.author=\'client\') AS customer_note_count,bonus.code AS bonus_code,bonus_gift.expires AS bonus_expires,bonus_gift.state AS bonus_state,bonus_used.booking_id IS NOT NULL AS bonus_used,'+receiptStatusSql()+' AS receipt_mail,'+receiptStatusSql(true)+' AS receipt_preview,mail.stage AS receipt_stage,q.summary AS quote_summary,q.snapshot AS quote_snapshot,t.share,t.participants,i.number AS invoice_number,i.sent_at,p.number AS deposit_number,p.amount AS deposit_amount,p.refunded_amount AS deposit_refunded,p.status AS deposit_status,p.sent_at AS deposit_sent,p.due_date AS deposit_due,p.bank_note AS deposit_note,(SELECT COUNT(*) FROM stripe_checkouts c WHERE c.booking_id=b.id AND c.status=\'paid\') AS stripe_paid,s.start_at,s.end_at,d.price,d.notes,d.final_status,g.guest_count,g.guest_names,g.program_notes FROM bookings b LEFT JOIN booking_bonuses bonus ON bonus.source_booking_id=b.id LEFT JOIN gift_codes bonus_gift ON bonus_gift.code=bonus.code LEFT JOIN gift_redemptions bonus_used ON bonus_used.code=bonus.code LEFT JOIN booking_receipt_mail mail ON mail.booking_id=b.id AND mail.stage=(SELECT m.stage FROM booking_receipt_mail m WHERE m.booking_id=b.id ORDER BY m.stage=\'confirmed\' DESC LIMIT 1) JOIN slots s ON s.id=b.slot_id LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN booking_program g ON g.booking_id=b.id LEFT JOIN booking_quotes q ON q.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id LEFT JOIN invoices i ON i.booking_id=b.id LEFT JOIN prepayment_requests p ON p.booking_id=b.id ORDER BY s.start_at,b.created_at LIMIT 1000').all(),unreadCount(env.DB)]);
    return reply({fares:await fareSettings(env),slots:slots.results||[],bookings:bookings.results||[],unreadMessages,content:await getContent(env)});
  }
  if(path==='/api/admin/content'&&method==='POST'){const value=normalizeContent(await parse(req));await env.DB.prepare("INSERT INTO content(key,value) VALUES('site',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(value)).run();return reply({ok:true,content:value});}
@@ -550,7 +555,7 @@ export default {async fetch(req,env,ctx){
     return response;
   }
   const response=await env.ASSETS.fetch(req),h=new Headers(response.headers);
-  if(['/admin','/admin.html'].includes(url.pathname))h.set('Cache-Control','no-store');
+  if(['/admin','/admin.html','/my-orders','/my-orders.html'].includes(url.pathname))h.set('Cache-Control','no-store');
   h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','strict-origin-when-cross-origin');h.set('X-Frame-Options','DENY');h.set('X-Robots-Tag','noindex,nofollow');
   return new Response(response.body,{status:response.status,headers:h});
  }catch(e){console.error('Pakkasukko server exception',e?.message);return fail('Ошибка обработки запроса.',500);}

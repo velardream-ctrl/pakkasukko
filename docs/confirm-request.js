@@ -3,6 +3,7 @@ const button=document.getElementById('confirm-action');
 const status=document.getElementById('confirm-status');
 const title=document.getElementById('confirm-title');
 const intro=document.querySelector('.intro');
+const portal=document.getElementById('open-my-orders');
 function notice(text,state=''){
  status.textContent=text;
  status.dataset.state=state;
@@ -13,6 +14,7 @@ function readLink() {
   title.textContent='Вы отправили заявку?';
   intro.hidden=false;
   button.hidden=false;
+  portal.hidden=true;
   button.disabled=!token||token==='preview';
   notice(token==='preview'?'Вы открыли письмо для проверки оформления.':token?'':'Откройте ссылку из письма.');
 }
@@ -30,6 +32,7 @@ button.onclick=async()=>{
   intro.hidden=true;
   notice('Дед Мороз свяжется с вами, чтобы согласовать дату и время. Визит ещё не подтверждён, оплата не производилась.','success');
   button.hidden=true;
+  portal.hidden=false;
  }catch(error){
   notice(error.message,'error');
   button.disabled=false;

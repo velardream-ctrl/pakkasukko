@@ -1,4 +1,5 @@
 import {checkAdminRelease} from './admin-update.js?v=1';
+import {appendCustomerNotes} from './customer-notes-admin.js?v=1';
 import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,appendBookingEmailStatus} from './admin-shell.js?v=7';
 import {mountMailbox} from './mailbox-admin.js?v=2';
 import {giftKinds} from './gift-codes.js';
@@ -463,7 +464,7 @@ function render(){
   const item=el('article',undefined,'record');item.dataset.bookingGroup=bookingGroup(v);textBlock(item,'h3',format(v.start_at)+' — '+format(v.end_at));
   const badges=el('div',undefined,'booking-header-status');
   textBlock(badges,'span',v.final_status?({completed:'Выполнено',cancelled:'Отменено'}[v.final_status]||v.final_status):v.deposit_status==='requested'?'Резерв · ожидает предоплату':v.deposit_status==='paid'?'Предоплата получена':({pending:'Ожидает',confirmed:'Подтверждено',declined:'Отклонено'}[v.status]||v.status),'pill '+v.status);
-  appendBookingEmailStatus(badges,v.receipt_stage);
+  appendBookingEmailStatus(badges,v.portal_email_verified?'confirmed':v.receipt_stage);
   item.append(badges);
   textBlock(item,'p',v.name+' · '+v.service);
   textBlock(item,'p','Телефон: '+v.phone+' · Email: '+(v.email||'—'));
@@ -522,6 +523,7 @@ function render(){
    item.append(bonusBox);
   }
   if(v.message)textBlock(item,'p',v.message);
+  appendCustomerNotes(item,v,request);
   const preparation=el('details'),heading=el('summary','✎ Редактировать заказ · подготовка праздника');
   preparation.append(heading);
   if(v.guest_count!=null)textBlock(preparation,'p','Гостей: '+v.guest_count);

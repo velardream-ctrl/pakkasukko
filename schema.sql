@@ -255,3 +255,34 @@ AFTER UPDATE OF final_status ON booking_details WHEN NEW.final_status='cancelled
 BEGIN
  DELETE FROM gift_redemptions WHERE booking_id=NEW.booking_id AND code IN(SELECT code FROM booking_bonuses);
 END;
+
+-- Customer portal: verified email is the identity; passwords and codes are never stored.
+CREATE TABLE IF NOT EXISTS portal_login_links (
+ digest TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL,
+ booking_id TEXT REFERENCES bookings(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS portal_verified_bookings (
+ booking_id TEXT PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
+ email TEXT NOT NULL, verified_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS portal_invite_booking ON portal_login_links(booking_id,expires);
+CREATE INDEX IF NOT EXISTS portal_links_expiry ON portal_login_links(expires);
+CREATE TABLE IF NOT EXISTS portal_sessions (
+ digest TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS portal_sessions_expiry ON portal_sessions(expires);
+CREATE TABLE IF NOT EXISTS portal_original_times (
+ booking_id TEXT PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
+ requested_start TEXT NOT NULL, requested_end TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bookings_portal_email_idx ON bookings(lower(trim(email)),created_at DESC,id DESC);
+CREATE TABLE IF NOT EXISTS portal_order_notes (
+ id TEXT PRIMARY KEY, booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+ author TEXT NOT NULL CHECK(author IN ('client','owner')),
+ kind TEXT NOT NULL CHECK((author='client' AND kind='wish') OR (author='owner' AND kind IN ('update','meeting'))),
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 2000),
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS portal_notes_by_booking ON portal_order_notes(booking_id,created_at,id);
+CREATE TRIGGER IF NOT EXISTS portal_note_append_only BEFORE UPDATE ON portal_order_notes
+BEGIN SELECT RAISE(ABORT,'portal note is append-only'); END;
