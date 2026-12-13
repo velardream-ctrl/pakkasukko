@@ -69,12 +69,13 @@ test('cancelled slot releases only the gift bonus and expired bonus cannot be ap
 });
 test('only the owner can issue a bonus and the owner must mark full payment',async()=>{
  const {db,seed}=fixture();
- const env={DB:db,ADMIN_PASSWORD:'test-only-password',SESSION_SECRET:'test-only-session-key'};
+ const env={DB:db,ADMIN_PASSWORD:'test-only-password',SESSION_SECRET:'test-only-session-key'.repeat(3)};
  const origin='https://calendar.test';
  const body={id:seed('2020-12-11'),paidInFull:true};
  const req=(path,body,cookie='')=>worker.fetch(new Request(origin+'/api/admin/'+path,{method:'POST',headers:{Origin:origin,Cookie:cookie},body:JSON.stringify(body)}),env,{});
  assert.equal((await req('bookings/issue-bonus',body)).status,401);
  const login=await req('login',{password:env.ADMIN_PASSWORD});
+ assert.equal(login.status,200);
  const cookie=login.headers.get('Set-Cookie').split(';')[0];
  assert.equal((await req('bookings/issue-bonus',{...body,paidInFull:false},cookie)).status,400);
  assert.equal((await req('bookings/issue-bonus',body,cookie)).status,200);
