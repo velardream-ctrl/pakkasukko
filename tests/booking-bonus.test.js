@@ -16,11 +16,11 @@ function fixture(){
    all:()=>({results:q.all(...args)}),run:()=>({meta:q.run(...args)})};
  }
  const db={prepare:stmt,batch(entries){sql.exec('BEGIN');try{for(const entry of entries)entry.run();sql.exec('COMMIT');}catch(error){sql.exec('ROLLBACK');throw error;}}};
- const seed=(day,status='confirmed',completed=true)=>{
+ const seed=(day,status='confirmed',completed=true,email='client-'+crypto.randomUUID()+'@example.test')=>{
   const slot=crypto.randomUUID(),id=crypto.randomUUID();
   sql.prepare("INSERT INTO slots(id,start_at,end_at,created_at,status) VALUES(?,?,?,?,'open')").run(slot,day+'T10:00',day+'T10:30',day);
-  sql.prepare('INSERT INTO bookings(id,slot_id,service,name,phone,city,address,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
-   .run(id,slot,'Сказка','Тест','0000000000','Kitee','Тест',status,day);
+  sql.prepare('INSERT INTO bookings(id,slot_id,service,name,phone,email,city,address,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+   .run(id,slot,'Сказка','Тест','0000000000',email,'Kitee','Тест',status,day);
   if(completed)sql.prepare("INSERT INTO booking_details(booking_id,final_status) VALUES(?,'completed')").run(id);
   return id;
  };
@@ -32,9 +32,9 @@ test('Finnish New Year is the loyalty coupon cutoff, including the final seconds
  assert.equal(new Date(cutoff.cutoff*1000).toISOString(),'2026-12-31T22:00:00.000Z');
  assert.equal(bookingBonusCalendar(new Date('2026-12-31T22:00:00Z')).expires,'2027-12-31');
 });
-test('completed paid visit gives one code; a friend can apply it once, then earn their own code',async()=>{
+test('confirmed future visit before payment gives one code for a friend, who can later earn a gift',async()=>{
  const {sql,db,seed}=fixture();
- const source=seed('2020-12-01');
+ const source=seed('2099-12-01','confirmed',false,' owner@example.test ');
  const issued=await issueBookingBonus(db,source);
  assert.match(issued.code,/^BONUS-[A-F0-9]{20}$/);
  assert.equal(issued.expires,bookingBonusCalendar().expires);
@@ -43,10 +43,15 @@ test('completed paid visit gives one code; a friend can apply it once, then earn
  const available=await availableGiftCode(db,issued.code);
  assert.equal(available.value,500);
  assert.equal(discountVisit({base:5000,travel:0,total:5000},available).total,4500);
- const friend=seed('2020-12-02');
+ assert.equal(await availableGiftCode(db,issued.code,' OWNER@example.test '),undefined);
+ const self=seed('2099-12-02','pending',false,'OWNER@example.test');
+ assert.throws(()=>sql.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').run(issued.code,self,'2026-12-02'),/gift code unavailable/);
+ const friend=seed('2099-12-03','confirmed',false,'friend@example.test');
+ assert.equal((await availableGiftCode(db,issued.code,'friend@example.test')).value,500);
  sql.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').run(issued.code,friend,'2020-12-02');
  assert.equal(await availableGiftCode(db,issued.code),undefined);
- assert.throws(()=>sql.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').run(issued.code,crypto.randomUUID(),'2020-12-03'),/UNIQUE/);
+ const other=seed('2099-12-04','pending',false);
+ assert.throws(()=>sql.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').run(issued.code,other,'2020-12-03'),/UNIQUE/);
  assert.notEqual((await issueBookingBonus(db,friend)).code,issued.code);
 });
 test('cancelled slot releases only the gift bonus and expired bonus cannot be applied',async()=>{
@@ -67,16 +72,31 @@ test('cancelled slot releases only the gift bonus and expired bonus cannot be ap
  assert.throws(()=>sql.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').run(issued.code,crypto.randomUUID(),'2026-12-10'),/gift code unavailable/);
  assert.equal(await issueBookingBonus(db,pending),undefined);
 });
-test('only the owner can issue a bonus and the owner must mark full payment',async()=>{
+test('only the owner can issue a bonus, after an explicit activation and without payment',async()=>{
  const {db,seed}=fixture();
  const env={DB:db,ADMIN_PASSWORD:'test-only-password',SESSION_SECRET:'test-only-session-key'.repeat(3)};
  const origin='https://calendar.test';
- const body={id:seed('2020-12-11'),paidInFull:true};
+ const body={id:seed('2099-12-11','confirmed',false),activateForFriend:true};
  const req=(path,body,cookie='')=>worker.fetch(new Request(origin+'/api/admin/'+path,{method:'POST',headers:{Origin:origin,Cookie:cookie},body:JSON.stringify(body)}),env,{});
  assert.equal((await req('bookings/issue-bonus',body)).status,401);
  const login=await req('login',{password:env.ADMIN_PASSWORD});
  assert.equal(login.status,200);
  const cookie=login.headers.get('Set-Cookie').split(';')[0];
- assert.equal((await req('bookings/issue-bonus',{...body,paidInFull:false},cookie)).status,400);
+ assert.equal((await req('bookings/issue-bonus',{...body,activateForFriend:false,paidInFull:true},cookie)).status,400);
  assert.equal((await req('bookings/issue-bonus',body,cookie)).status,200);
+});
+
+test('unconfirmed and cancelled sources cannot issue or redeem a gift',async()=>{
+ const {sql,db,seed}=fixture();
+ const source=seed('2099-12-20','confirmed',false);
+ const pending=seed('2099-12-21','pending',false);
+ const missingEmail=seed('2099-12-22','confirmed',false,'');
+ assert.equal(await issueBookingBonus(db,pending),undefined);
+ assert.equal(await issueBookingBonus(db,missingEmail),undefined);
+ const issued=await issueBookingBonus(db,source);
+ assert.equal((await availableGiftCode(db,issued.code)).code,issued.code);
+ sql.prepare("INSERT INTO booking_details(booking_id,final_status) VALUES(?,'cancelled')").run(source);
+ assert.equal(await availableGiftCode(db,issued.code),undefined);
+ assert.equal(await issueBookingBonus(db,source),undefined);
+ assert.throws(()=>sql.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').run(issued.code,pending,'2026-12-10'),/gift code unavailable/);
 });

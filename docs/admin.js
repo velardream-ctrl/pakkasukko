@@ -489,16 +489,16 @@ function render(){
    }
   }
   if(v.quote_summary)textBlock(item,'p','Зафиксировано при отправке · '+v.quote_summary);
-  if(v.final_status==='completed'){
+  if(v.bonus_code||(v.status==='confirmed'&&(!v.final_status||v.final_status==='completed')&&v.email)){
    const bonusBox=el('details',undefined,'booking-bonus');
    bonusBox.append(el('summary',v.bonus_code?'Подарочный бонус 5 € выдан':'Подарочный бонус 5 €'));
    if(v.bonus_code){
     const expired=typeof v.bonus_expires==='string'&&v.bonus_expires<new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki'}).format(new Date());
     if(v.bonus_used)textBlock(bonusBox,'p','Код '+v.bonus_code+' уже использован для другой заявки.');
-    else if(v.bonus_state==='disabled'||expired)textBlock(bonusBox,'p','Код '+v.bonus_code+(expired?' больше не действует.':' отключён.'));
+    else if(v.bonus_state==='disabled'||expired||v.final_status==='cancelled')textBlock(bonusBox,'p','Код '+v.bonus_code+(expired||v.final_status==='cancelled'?' больше не действует.':' отключён.'));
     else{
      const expires=v.bonus_expires.split('-').reverse().join('.');
-     const share='Спасибо, что пригласили Деда Мороза! Ваш код '+v.bonus_code+' даёт скидку 5 € на один заказ Pakkasukko. Используйте его сами или подарите другу. Введите код при заказе до '+expires+' включительно: '+location.origin+'/#booking';
+     const share='Спасибо, что пригласили Деда Мороза! Ваш код '+v.bonus_code+' даёт скидку 5 € на один заказ Pakkasukko. Подарите его друзьям: на ваш заказ скидка не распространяется. Введите код при заказе до '+expires+' включительно: '+location.origin+'/#booking';
      const field=el('textarea');field.readOnly=true;field.rows=3;field.value=share;field.setAttribute('aria-label','Текст с кодом для клиента');
      bonusBox.append(field);
      const notice=textBlock(bonusBox,'p','','status');notice.setAttribute('role','status');
@@ -508,14 +508,13 @@ function render(){
      });
     }
    }else{
-    textBlock(bonusBox,'p','Выдайте один код после полной оплаты и проведения визита. Клиент сможет использовать его сам или подарить другу.');
-    const form=el('form');const label=el('label','Визит полностью оплачен');
-    const paid=el('input');paid.type='checkbox';paid.required=true;label.prepend(paid);form.append(label);
-    const issue=el('button','Выдать код на 5 €');issue.type='submit';form.append(issue);
+    textBlock(bonusBox,'p','Подтверждённый заказ даёт право активировать один код для друзей. Ждать визита или оплаты не нужно. Сумма этого заказа не изменится.');
+    const form=el('form');
+    const issue=el('button','Активировать подарочный код на 5 €');issue.type='submit';form.append(issue);
     const feedback=textBlock(form,'p','','status');feedback.setAttribute('role','status');
     form.onsubmit=async event=>{
-     event.preventDefault();if(!paid.checked)return;issue.disabled=true;
-     try{await request('/api/admin/bookings/issue-bonus','POST',{id:v.id,paidInFull:true});await reload();}
+     event.preventDefault();if(!confirm('Активировать одноразовый код на 5 € для друзей клиента? Код появится в кабинете клиента. Письмо не отправится.'))return;issue.disabled=true;
+     try{await request('/api/admin/bookings/issue-bonus','POST',{id:v.id,activateForFriend:true});await reload();}
      catch(error){feedback.textContent=error.message;}finally{issue.disabled=false;}
     };
     bonusBox.append(form);

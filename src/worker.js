@@ -223,7 +223,7 @@ async function api(req,env,ctx,url){
    // Recalculate with trusted slot timestamps. The client cannot choose its own holiday prices.
    const snapshot=quote(fares,services[serviceId],b.city,orders.length>1||(!input.visits&&input.group===true),slots.map(s=>s.start_at),choice);
    if(JSON.stringify(snapshot)!==input.quoteToken)return reply({error:'Тариф изменился. Проверьте новый расчёт и отправьте заявку ещё раз.',fares,services},409);
-   const gift = input.giftCode ? await availableGiftCode(env.DB,input.giftCode) : null;
+   const gift = input.giftCode ? await availableGiftCode(env.DB,input.giftCode,b.email) : null;
    const pricedVisit = index => discountVisit(visitQuote(snapshot,slots.length,index),gift);
    if(input.giftCode && (!gift || slots.length!==1 || !pricedVisit(0).discount || input.giftDiscount!==pricedVisit(0).discount))
     return fail('Код не применён. Проверьте код и итоговую цену для одного визита.',409);
@@ -341,9 +341,9 @@ async function api(req,env,ctx,url){
  if(path==='/api/admin/gift-codes')return giftAdmin(req,env.DB,reply);
  if(path==='/api/admin/bookings/issue-bonus'&&method==='POST'){
   const body=await parse(req);
-  if(body?.paidInFull!==true||typeof body.id!=='string'||!/^[a-f0-9-]{36}$/.test(body.id))return fail('Подтвердите, что выполненный визит полностью оплачен.');
+  if(body?.activateForFriend!==true||typeof body.id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.id))return fail('Подтвердите активацию подарочного кода для друзей.');
   const result=await issueBookingBonus(env.DB,body.id);
-  return result?reply({bonus:result}):fail('Код доступен только после завершения визита.',409);
+  return result?reply({bonus:result}):fail('Код можно активировать для подтверждённого заказа с email клиента.',409);
  }
  if(path==='/api/admin/distance-settings'&&method==='GET')return reply(await distanceSettings(env));
  if(path==='/api/admin/distance-settings'&&method==='POST')return await saveDistanceSettings(env,await parse(req))?reply({ok:true}):fail('Проверьте настройки и наличие ключей Google Maps и Routes.');
@@ -556,6 +556,7 @@ export default {async fetch(req,env,ctx){
   }
   const response=await env.ASSETS.fetch(req),h=new Headers(response.headers);
   if(['/admin','/admin.html','/my-orders','/my-orders.html'].includes(url.pathname))h.set('Cache-Control','no-store');
+  if(['/admin.js','/my-orders.js'].includes(url.pathname))h.set('Cache-Control','no-cache');
   h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','strict-origin-when-cross-origin');h.set('X-Frame-Options','DENY');h.set('X-Robots-Tag','noindex,nofollow');
   return new Response(response.body,{status:response.status,headers:h});
  }catch(e){console.error('Pakkasukko server exception',e?.message);return fail('Ошибка обработки запроса.',500);}

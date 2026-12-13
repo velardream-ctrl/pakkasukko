@@ -5,13 +5,18 @@ export function normalizeGiftCode(value) {
   return /^[A-Z0-9-]{6,64}$/.test(code) ? code : '';
 }
 
-export async function availableGiftCode(db, value) {
+export async function availableGiftCode(db, value, recipientEmail = '') {
   const code = normalizeGiftCode(value);
   if (!code) return null;
   return await db.prepare(`SELECT code,kind,value,expires FROM gift_codes
     WHERE code=? AND state IN ('gifted','published') AND (expires IS NULL OR expires>=date('now'))
-    AND NOT EXISTS (SELECT 1 FROM booking_bonuses WHERE code=gift_codes.code AND expires_unix<=unixepoch('now'))
-    AND NOT EXISTS (SELECT 1 FROM gift_redemptions WHERE code=gift_codes.code)`).bind(code).first();
+    AND NOT EXISTS (
+      SELECT 1 FROM booking_bonuses a JOIN bookings source ON source.id=a.source_booking_id
+      LEFT JOIN booking_details d ON d.booking_id=source.id
+      WHERE a.code=gift_codes.code AND (a.expires_unix<=unixepoch('now') OR source.status<>'confirmed'
+      OR d.final_status='cancelled' OR lower(trim(COALESCE(source.email,'')))=lower(trim(?)))
+    )
+    AND NOT EXISTS (SELECT 1 FROM gift_redemptions WHERE code=gift_codes.code)`).bind(code,recipientEmail).first();
 }
 
 export async function giftAdmin(req, db, reply) {
