@@ -20,7 +20,7 @@ async function request(path,data){
  const response=await fetch(base+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json'},
   body:data?JSON.stringify(data):undefined,credentials:'same-origin',cache:'no-store'});
  const payload=await response.json().catch(()=>({}));
- if(!response.ok){const e=Error(payload.error||'Не удалось загрузить данные. Попробуй ещё раз.');e.status=response.status;throw e;}
+ if(!response.ok){const e=Error(payload.error||'Не удалось загрузить данные. Попробуйте ещё раз.');e.status=response.status;throw e;}
  return payload;
 }
 function authScreen(){
@@ -65,7 +65,7 @@ async function showList(){
  }
 }
 function noteCard(note){
- const header=note.kind==='meeting'?'Дед Мороз · инструкция по встрече':note.author==='owner'?'Дед Мороз · дополнение':'Ты · пожелание';
+ const header=note.kind==='meeting'?'Дед Мороз · инструкция по встрече':note.author==='owner'?'Дед Мороз · дополнение':'Вы · пожелание';
  const node=line('article','','note '+(note.author==='owner'?'owner':'client'));
  node.append(line('strong',header),line('div','','note-date'),line('p',note.body));
  node.querySelector('.note-date').append(line('small',instant(note.created_at)));
@@ -83,7 +83,7 @@ function drawOrder(order,focus){
  add('Запрошенное время',stamp(order.requested_start)+'–'+(order.requested_end||'').slice(11,16));
  if(order.status==='confirmed'&&order.final_status!=='cancelled')add('Время визита',stamp(order.start_at)+'–'+(order.end_at||'').slice(11,16));
  if(order.cast)add('Состав программы',order.cast);
- if(order.duration_minutes)add('Продолжительность',order.duration_minutes+' мин.');
+ if(order.duration_minutes)add('Длительность',order.duration_minutes+' мин.');
  add('Имя',order.name);add('Email',order.email);add('Телефон',order.phone);add('Адрес',[order.city,order.address].filter(Boolean).join(', '));
  $('originalMessage').textContent=order.message||'В исходной заявке дополнительные пожелания не указаны.';
  bonusCode=order.bonus?.code||'';
@@ -92,8 +92,8 @@ function drawOrder(order,focus){
  say($('bonusStatus'));
  if(bonusCode){
   const expires=order.bonus.expires.split('-').reverse().join('.');
-  $('bonusExpiry').textContent='Один заказ, до '+expires+' включительно по времени Финляндии. Используй сам или подари другу.';
-  $('bonusText').value='Подарок от Pakkasukko: скидка 5 € на один заказ. Код '+bonusCode+'. Действует до '+expires+' включительно. Введи код при заказе: '+location.origin+'/#booking';
+  $('bonusExpiry').textContent='Один заказ, до '+expires+' включительно по времени Финляндии. Можно использовать самому или подарить другу.';
+  $('bonusText').value='Подарок от Pakkasukko: скидка 5 € на один заказ. Код '+bonusCode+'. Действует до '+expires+' включительно. Введите код при заказе: '+location.origin+'/#booking';
  }
  const meeting=order.notes.filter(n=>n.kind==='meeting');
  const updates=order.notes.filter(n=>n.kind!=='meeting');
@@ -118,7 +118,7 @@ $('loginForm').onsubmit=async event=>{
  event.preventDefault();const button=event.submitter;button.disabled=true;
  try{
   await request('/request-link',{email:$('email').value});
-  say(status,'Если к этому email привязана подтверждённая заявка, ссылка придёт на почту. Проверь также папку «Спам».');
+  say(status,'Если к этому email привязана подтверждённая заявка, ссылка придёт на почту. Проверьте также папку «Спам».');
  }catch(error){say(status,error.message,true);}finally{button.disabled=false;}
 };
 $('newLink').onclick=()=>{signIn=null;authScreen();say(status);};
@@ -129,7 +129,7 @@ $('linkLogin').onclick=async()=>{
  catch(error){say(status,error.message,true);}finally{button.disabled=false;}
 };
 $('logout').onclick=async()=>{
- try{await request('/logout',{});selected=null;view++;$('notes').replaceChildren();$('meetingNotes').replaceChildren();$('details').replaceChildren();$('originalMessage').textContent='';$('wish').value='';$('bonusText').value='';bonusCode='';$('orders').replaceChildren();authScreen();say(status,'Ты вышел из личного кабинета.');}
+ try{await request('/logout',{});selected=null;view++;$('notes').replaceChildren();$('meetingNotes').replaceChildren();$('details').replaceChildren();$('originalMessage').textContent='';$('wish').value='';$('bonusText').value='';bonusCode='';$('orders').replaceChildren();authScreen();say(status,'Вы вышли из личного кабинета.');}
  catch(error){say(status,error.message,true);}
 };
 $('back').onclick=()=>{ $('wish').value='';say($('wishStatus'));showList(); };
