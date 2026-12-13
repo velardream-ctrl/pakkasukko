@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS messages (
  message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'unread',
  created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS inbound_mail_receipts (id TEXT PRIMARY KEY, received_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS content (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS attempts (kind TEXT NOT NULL, ip_hash TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS attempts_idx ON attempts(kind,ip_hash,created_at);
