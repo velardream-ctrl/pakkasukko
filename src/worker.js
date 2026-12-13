@@ -1,3 +1,4 @@
+import {dispatchReceipt,receiptStatusSql} from './booking-receipt-mail.js';
 import {readPublicReviews,reviewsAdmin} from './reviews.js';
 import {santaLetterEmail} from './santa-letter.js';
 import {emailValid,phoneValid} from '../docs/booking-validation.js';
@@ -147,6 +148,19 @@ async function api(req,env,ctx,url){
    ctx.waitUntil(emailOwner(env,'Новый заказ с датой получения Pakkasukko',[card.title,'Дата получения: '+delivery,name,email,phone,message,price,'Заявка: '+id].join('\n')));
    return reply({id,deliveryDate:delivery},201);
  }
+ if(path==='/api/confirm-request'&&method==='POST'){
+   const {token}=await parse(req);
+   const parts=typeof token==='string'&&token.match(/^([a-f0-9-]{36})\.(\d{13})\.([a-f0-9]{64})$/);
+   if(!parts||!same(parts[3],await mac(env.SESSION_SECRET,'booking-confirm/'+parts[1]+'.'+parts[2])))return fail('Ссылка недействительна.',400);
+   const [,id,deadline]=parts;
+   if(Date.now()>=Number(deadline))return fail('Срок действия ссылки истёк. Свяжитесь с Дедом Морозом.',410);
+   const row=await env.DB.prepare("SELECT expires,program FROM booking_receipt_mail WHERE booking_id=? AND stage='verify'").bind(id).first();
+   if(row?.expires!==Number(deadline))return fail('Заявка не найдена.',404);
+   const saved=await env.DB.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) SELECT ?,'confirmed',?,? WHERE EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.id=? AND b.status='pending' AND d.final_status IS NULL) ON CONFLICT DO NOTHING").bind(id,row.program,row.expires,id).run();
+   if(!saved.meta.changes&&!await env.DB.prepare("SELECT 1 FROM booking_receipt_mail WHERE booking_id=? AND stage='confirmed'").bind(id).first())return fail('Заявка уже обработана владельцем.',409);
+   if(saved.meta.changes)ctx.waitUntil(dispatchReceipt(env,id,'confirmed',mac));
+   return reply({ok:true});
+ }
  if(path==='/api/bookings'&&method==='POST'){
    if(!(await bookingState(env)).enabled)return fail('Приём заявок пока не включён.',503);
    const site=await published(env),cards=site.cards||[];
@@ -229,8 +243,10 @@ async function api(req,env,ctx,url){
      receipts.push({id,time:slot.start_at,address:order.address,summary:detail,...(paymentUrl?{paymentUrl}:{} )});
    }
    const result={id:receipts[0].id,receipts,status:'pending',summary:receipts.map(v=>v.summary).join(' / ')};
+   statements.push(env.DB.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) VALUES(?,'verify',?,?)").bind(result.id,serviceCard(site,serviceId).title,Date.now()+48*3600000));
    if(key)statements.unshift(env.DB.prepare('INSERT INTO booking_submissions VALUES(?,?,?)').bind(key,fingerprint,JSON.stringify(result)));
    try{await env.DB.batch(statements);}catch(e){if(key){const previous=await replay();if(previous)return previous;}if(/gift_redemptions|gift code unavailable/.test(String(e)))return fail('Код уже использован или больше недействителен.',409);if(String(e).includes('NOT NULL'))return fail('Один из интервалов уже занят.',409);throw e;}
+   ctx.waitUntil(dispatchReceipt(env,result.id,'verify',mac));
    const paymentLinks=receipts.filter(v=>v.paymentUrl);
    if(paymentLinks.length&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email||''))ctx.waitUntil((async()=>{try{const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'pakkasukko-auto-'+groupId},body:JSON.stringify(await santaLetterEmail(env,url.origin,{from:env.FROM_EMAIL,to:[b.email],subject:'Pakkasukko · счёт предоплаты',text:'Время временно зарезервировано. Для оплаты откройте защищённые ссылки:\n'+paymentLinks.map(v=>v.time+' · '+url.origin+v.paymentUrl).join('\n')+'\nБронь подтверждается только после поступления оплаты.'}))});if(!response.ok)console.warn('Advance email not accepted',response.status);}catch(e){console.warn('Advance email failed',e.message);}})());
    ctx.waitUntil(emailOwner(env,'Новая заявка Pakkasukko',[b.service,b.name,b.phone,b.email,b.city,b.message,...receipts.map(v=>v.time+' · '+v.address+' · '+v.summary)].join('\n')));
@@ -267,6 +283,12 @@ async function api(req,env,ctx,url){
    return reply({ok:true},200,{'Set-Cookie':'pakkasukko_session=; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=0'});
  }
  if(!await adminOK(req,env))return fail('Необходим вход владельца.',401);
+ if(path==='/api/admin/bookings/retry-receipt'&&method==='POST'){
+   const {id,stage}=await parse(req);
+   if(!['verify','confirmed'].includes(stage))return fail('Неизвестный вид письма.');
+   await dispatchReceipt(env,clean(id,80),stage,mac);
+   return reply({ok:true});
+ }
  if(path==='/api/admin/reviews')return reviewsAdmin(method,env.DB,method==='POST'?await parse(req):null,reply,fail);
  if(path.startsWith('/api/admin/billing/'))return billing(req,env,path.split('/').pop(),reply);
   if(path.startsWith('/api/admin/prepayments/'))return prepaymentsAPI(req,env,path.split('/').pop(),reply);
@@ -364,7 +386,7 @@ async function api(req,env,ctx,url){
  }
  if(path==='/api/admin/dashboard'&&method==='GET'){
    await expireBankHolds(env.DB);
-   const [slots,bookings,messages]=await Promise.all([env.DB.prepare('SELECT * FROM slots ORDER BY start_at LIMIT 1000').all(),env.DB.prepare('SELECT b.*,q.summary AS quote_summary,q.snapshot AS quote_snapshot,t.share,t.participants,i.number AS invoice_number,i.sent_at,p.number AS deposit_number,p.amount AS deposit_amount,p.refunded_amount AS deposit_refunded,p.status AS deposit_status,p.sent_at AS deposit_sent,p.due_date AS deposit_due,p.bank_note AS deposit_note,(SELECT COUNT(*) FROM stripe_checkouts c WHERE c.booking_id=b.id AND c.status=\'paid\') AS stripe_paid,s.start_at,s.end_at,d.price,d.notes,d.final_status,g.guest_count,g.guest_names,g.program_notes FROM bookings b JOIN slots s ON s.id=b.slot_id LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN booking_program g ON g.booking_id=b.id LEFT JOIN booking_quotes q ON q.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id LEFT JOIN invoices i ON i.booking_id=b.id LEFT JOIN prepayment_requests p ON p.booking_id=b.id ORDER BY s.start_at,b.created_at LIMIT 1000').all(),env.DB.prepare('SELECT * FROM messages ORDER BY created_at DESC LIMIT 500').all()]);
+   const [slots,bookings,messages]=await Promise.all([env.DB.prepare('SELECT * FROM slots ORDER BY start_at LIMIT 1000').all(),env.DB.prepare('SELECT b.*,'+receiptStatusSql+' AS receipt_mail,mail.stage AS receipt_stage,q.summary AS quote_summary,q.snapshot AS quote_snapshot,t.share,t.participants,i.number AS invoice_number,i.sent_at,p.number AS deposit_number,p.amount AS deposit_amount,p.refunded_amount AS deposit_refunded,p.status AS deposit_status,p.sent_at AS deposit_sent,p.due_date AS deposit_due,p.bank_note AS deposit_note,(SELECT COUNT(*) FROM stripe_checkouts c WHERE c.booking_id=b.id AND c.status=\'paid\') AS stripe_paid,s.start_at,s.end_at,d.price,d.notes,d.final_status,g.guest_count,g.guest_names,g.program_notes FROM bookings b LEFT JOIN booking_receipt_mail mail ON mail.booking_id=b.id AND mail.stage=(SELECT m.stage FROM booking_receipt_mail m WHERE m.booking_id=b.id ORDER BY m.stage=\'confirmed\' DESC LIMIT 1) JOIN slots s ON s.id=b.slot_id LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN booking_program g ON g.booking_id=b.id LEFT JOIN booking_quotes q ON q.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id LEFT JOIN invoices i ON i.booking_id=b.id LEFT JOIN prepayment_requests p ON p.booking_id=b.id ORDER BY s.start_at,b.created_at LIMIT 1000').all(),env.DB.prepare('SELECT * FROM messages ORDER BY created_at DESC LIMIT 500').all()]);
    return reply({fares:await fareSettings(env),slots:slots.results||[],bookings:bookings.results||[],messages:messages.results||[],content:await getContent(env)});
  }
  if(path==='/api/admin/content'&&method==='POST'){const value=normalizeContent(await parse(req));await env.DB.prepare("INSERT INTO content(key,value) VALUES('site',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(value)).run();return reply({ok:true,content:value});}

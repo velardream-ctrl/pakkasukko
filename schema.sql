@@ -204,3 +204,13 @@ WHEN NOT EXISTS (
 BEGIN
  SELECT RAISE(ABORT,'gift code unavailable');
 END;
+
+CREATE TABLE IF NOT EXISTS booking_receipt_mail (
+  booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  stage TEXT NOT NULL,
+  program TEXT NOT NULL,
+  expires INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'pending',
+  first_attempt INTEGER,
+  PRIMARY KEY(booking_id,stage)
+);

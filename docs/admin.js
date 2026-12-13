@@ -433,6 +433,14 @@ function render(){
   textBlock(item,'p','Телефон: '+v.phone+' · Email: '+(v.email||'—'));
   textBlock(item,'p','Адрес: '+v.city+', '+v.address);
   const pin=JSON.parse(v.quote_snapshot||'{}').destinationPin;if(pin&&Number.isFinite(pin.lat)&&Number.isFinite(pin.lng)){const a=el('a','Открыть точку на карте ↗');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pin.lat+','+pin.lng);a.target='_blank';a.rel='noopener noreferrer';item.append(a);}
+  if(v.receipt_mail){
+   textBlock(item,'p',v.receipt_stage==='confirmed'?'Клиент подтвердил заявку по email':'Заявка получена · клиент ещё не подтвердил по email');
+   const labels={pending:'Ожидает отправки',failed:'Ошибка отправки',accepted:'Принято почтовым сервисом',review:'Проверьте отправку в Resend. Срок безопасного повтора истёк.'};
+   textBlock(item,'p',(v.receipt_stage==='confirmed'?'Письмо после подтверждения · ':'Письмо для проверки заявки · ')+labels[v.receipt_mail]);
+   if(['pending','failed'].includes(v.receipt_mail))button(item,'Повторить отправку письма',async()=>{
+    try{await request('/api/admin/bookings/retry-receipt','POST',{id:v.id,stage:v.receipt_stage});await reload();}catch(e){alert(e.message);}
+   });
+  }
   if(v.quote_summary)textBlock(item,'p','Зафиксировано при отправке · '+v.quote_summary);
   if(v.message)textBlock(item,'p',v.message);
   const preparation=el('details'),heading=el('summary','✎ Редактировать заказ · подготовка праздника');
