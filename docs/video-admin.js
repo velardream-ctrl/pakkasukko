@@ -1,4 +1,4 @@
-import {appendTestOrderToggle} from './test-order-admin.js?v=1';
+import {appendTestOrderToggle} from './test-order-admin.js?v=2';
 import {appendOrderHistoryActions} from './order-history-admin.js?v=1';
 import {markControlValues,reconcileCards} from './admin-live.js?v=1';
 import {appendSubmittedAt} from './admin-shell.js?v=11-test-order';
