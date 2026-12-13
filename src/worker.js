@@ -1,3 +1,4 @@
+import {receiveMail} from './inbound-mail.js';
 import {requestEmail,siteUrl} from './request-email.js';
 import {dispatchReceipt,receiptStatusSql} from './booking-receipt-mail.js';
 import {readPublicReviews,reviewsAdmin} from './reviews.js';
@@ -102,6 +103,7 @@ function csv(rows,keys,filename){const lines=[keys.map(csvCell).join(';'),...row
 async function api(req,env,ctx,url){
  const path=url.pathname,method=req.method;
   if(path==='/api/stripe/webhook'&&method==='POST')return stripeWebhook(req,env,reply);
+ if(path==='/api/mail/resend-inbound'&&method==='POST')return receiveMail(req,env,reply,fail);
  if(path.startsWith('/api/advance/'))return publicAdvance(req,env,url,reply,mac,same,emailOwner);
  if(path==='/api/trip'&&method==='GET')return billing(req,env,'share',reply);
  if(path.startsWith('/api/music/'))return musicAPI(req,env,path,reply,false);
@@ -498,7 +500,7 @@ export default {async fetch(req,env,ctx){
   if(url.pathname.startsWith('/api/')){
     if(!['GET','POST'].includes(req.method))return fail('Метод не разрешён.',405);
     const origin=req.headers.get('Origin');
-    if(req.method==='POST'&&origin!==url.origin&&url.pathname!=='/api/stripe/webhook')return fail('Недопустимый источник запроса.',403);
+    if(req.method==='POST'&&origin!==url.origin&&url.pathname!=='/api/stripe/webhook'&&url.pathname!=='/api/mail/resend-inbound')return fail('Недопустимый источник запроса.',403);
     if(url.pathname==='/api/calendar/live'&&req.method==='GET')return connectCalendar(req,env);
     const response=await api(req,env,ctx,url);
     if(req.method==='POST'&&response.status>=200&&response.status<400&&calendarMutation(url.pathname)){
