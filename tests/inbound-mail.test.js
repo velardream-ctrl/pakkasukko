@@ -33,6 +33,7 @@ test('signed email appears once as unread; an HTML-only letter is stored as plai
  const provider=async(url,options)=>{
   called++;assert.equal(url,'https://api.resend.com/emails/receiving/'+email_id);
   assert.equal(options.headers.Authorization,'Bearer fake');
+  assert.equal(options.headers['User-Agent'],'Pakkasukko/1.0');
   return Response.json({id:email_id,to:[address],from:'Example <parent@example.test>',subject:'Привет',
    html:'<p>Письмо <em>Деду Морозу</em></p><img src="https://example.test/track">',created_at:'2026-12-13T10:00:00Z'});
  };

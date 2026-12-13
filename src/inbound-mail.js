@@ -37,7 +37,7 @@ async function smallBody(req){
  }
 }
 
-export async function receiveMail(req,env,reply,fail,fetchMail=fetch){
+export async function receiveMail(req,env,reply,fail,fetchMail=(...args)=>fetch(...args)){
  if(!env.DB||!env.RESEND_INBOUND_API_KEY||!env.RESEND_INBOUND_WEBHOOK_SECRET)return fail('Приём почты не настроен.',503);
  const raw=await smallBody(req);
  if(raw===null)return fail('Слишком большой запрос.',413);
@@ -53,12 +53,15 @@ export async function receiveMail(req,env,reply,fail,fetchMail=fetch){
  let message;
  try{
   const resp=await fetchMail('https://api.resend.com/emails/receiving/'+encodeURIComponent(sourceId),{
-   headers:{Authorization:'Bearer '+env.RESEND_INBOUND_API_KEY},
+   headers:{Authorization:'Bearer '+env.RESEND_INBOUND_API_KEY,'User-Agent':'Pakkasukko/1.0',Accept:'application/json'},
    redirect:'error',signal:AbortSignal.timeout(10000)
   });
-  if(!resp.ok)return fail('Не удалось получить письмо. Попробуем повторно.',502);
+  if(!resp.ok)return fail('Не удалось получить письмо из Resend (HTTP '+resp.status+').',502);
   message=await resp.json();
- }catch{return fail('Не удалось получить письмо. Попробуем повторно.',502);}
+ }catch(error){
+  console.warn('Pakkasukko inbound Resend request failed:',error?.name||'Error');
+  return fail('Не удалось получить письмо: сбой соединения или ответа Resend.',502);
+ }
  if(message?.id!==sourceId||!forMailbox(message))return fail('Получатель письма не совпадает.',400);
  const from=String(message.from??'').replace(/[\r\n]/g,' ').slice(0,320);
  const subject=String(message.subject??'').replace(/[\r\n]/g,' ').trim().slice(0,300)||'(без темы)';
