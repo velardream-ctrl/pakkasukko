@@ -2,10 +2,10 @@ import {appendCashReceipt} from './cash-receipt-admin.js?v=1';
 import {appendBookingPrice,appendTripGroup} from './booking-price-admin.js?v=1';
 import {checkAdminRelease} from './admin-update.js?v=1';
 import {appendCustomerNotes} from './customer-notes-admin.js?v=2-wish-correction';
-import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,appendBookingEmailStatus} from './admin-shell.js?v=7';
+import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,bookingDisclosure} from './admin-shell.js?v=8';
 import {mountMailbox} from './mailbox-admin.js?v=2';
 import {giftKinds} from './gift-codes.js';
-import {appendBookingReferral,focusReferralBooking,referralCardId} from './booking-referral.js?v=1';
+import {appendBookingReferral,focusReferralBooking,referralCardId} from './booking-referral.js?v=2';
 import {headingControls,introHeading} from './text-presentation.js';
 import {initial} from './site.js?v=70';
 import {sellerForm,invoiceControls} from './billing-panel.js?v=price-trip-1';
@@ -452,7 +452,9 @@ function render(){
  const end=new Date(start);
  if(period==='month')end.setUTCMonth(end.getUTCMonth()+1);else end.setUTCDate(end.getUTCDate()+(period==='week'?7:1));
  const slots=state.slots.filter(s=>s.start_at<end.toISOString().slice(0,16)&&s.end_at>start.toISOString().slice(0,16));
- const s=$('slotList'),b=$('bookingList');s.replaceChildren();b.replaceChildren();
+ const s=$('slotList'),b=$('bookingList');
+ const expandedBookings=new Set([...b.querySelectorAll('.booking-disclosure[open]')].map(card=>card.id));
+ s.replaceChildren();b.replaceChildren();
  const bookingsById=new Map(state.bookings.map(booking=>[booking.id,booking]));
  if(!slots.length)textBlock(s,'p','Интервалы пока не добавлены.','muted');
  for(const slot of slots){
@@ -465,12 +467,9 @@ function render(){
   s.append(item);
  }
  for(const v of state.bookings){
-  const item=el('article',undefined,'record');item.id=referralCardId(v.id);item.dataset.bookingGroup=bookingGroup(v);textBlock(item,'h3',format(v.start_at)+' — '+format(v.end_at));
-  const badges=el('div',undefined,'booking-header-status');
-  textBlock(badges,'span',v.final_status?({completed:'Выполнено',cancelled:'Отменено'}[v.final_status]||v.final_status):v.deposit_status==='requested'?'Резерв · ожидает предоплату':v.deposit_status==='paid'?'Предоплата получена':({pending:'Ожидает',confirmed:'Подтверждено',declined:'Отклонено'}[v.status]||v.status),'pill '+v.status);
-  appendBookingEmailStatus(badges,v.portal_email_verified?'confirmed':v.receipt_stage);
-  item.append(badges);
-  textBlock(item,'p',v.name+' · '+v.service);
+  const cardId=referralCardId(v.id);
+  const {card,body:item}=bookingDisclosure(document,v,format(v.start_at)+' — '+format(v.end_at),expandedBookings.has(cardId));
+  card.id=cardId;
   textBlock(item,'p','Телефон: '+v.phone+' · Email: '+(v.email||'—'));
   textBlock(item,'p','Адрес: '+v.city+', '+v.address);
   const pin=JSON.parse(v.quote_snapshot||'{}').destinationPin;if(pin&&Number.isFinite(pin.lat)&&Number.isFinite(pin.lng)){const a=el('a','Открыть точку на карте ↗');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pin.lat+','+pin.lng);a.target='_blank';a.rel='noopener noreferrer';item.append(a);}
@@ -576,7 +575,7 @@ function render(){
   moveControls(item,v,state.slots,request,reload);
   prepaymentControls(item,v,request,reload,stripeConnection);
    invoiceControls(item,v,request,reload);
-  b.append(item);
+  b.append(card);
  }
  applyOrderFilter(document,orderFilterFromHash(location.hash));
  

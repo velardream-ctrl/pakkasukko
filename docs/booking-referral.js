@@ -7,9 +7,11 @@ function localStamp(value){
 export function focusReferralBooking(doc,id){
  const el=doc.getElementById(referralCardId(id));
  if(!el||el.hidden)return false;
- el.tabIndex=-1;
- el.focus({preventScroll:true});
- el.scrollIntoView?.({block:'center'});
+ const summary=el.tagName==='DETAILS'&&el.querySelector('summary');
+ if(summary)el.open=true;else el.tabIndex=-1;
+ const target=summary||el;
+ target.focus({preventScroll:true});
+ target.scrollIntoView?.({block:'center'});
  return true;
 }
 

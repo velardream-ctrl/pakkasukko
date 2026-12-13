@@ -92,3 +92,17 @@ test('referral notice on the received order shows the original request and opens
  assert.equal(appendBookingReferral(card,{}),null);
  dom.window.close();
 });
+
+test('referral navigation expands and focuses a collapsed source without opening other orders',()=>{
+ const dom=new JSDOM('<details id="booking-source"><summary>Рекомендатель</summary><p>Детали</p></details><details id="booking-other"><summary>Другой заказ</summary></details>');
+ const d=dom.window.document,source=d.getElementById('booking-source'),summary=source.querySelector('summary');
+ let scrolled;
+ summary.scrollIntoView=options=>{scrolled=options;};
+ assert.equal(source.open,false);
+ assert.equal(focusReferralBooking(d,'source'),true);
+ assert.equal(source.open,true);
+ assert.equal(d.getElementById('booking-other').open,false);
+ assert.equal(d.activeElement,summary);
+ assert.deepEqual(scrolled,{block:'center'});
+ dom.window.close();
+});
