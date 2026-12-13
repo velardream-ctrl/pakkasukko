@@ -160,3 +160,13 @@ test('section heading, update buttons and status remain within the sticky region
  assert.equal(d.getElementById('bookingList').closest('.admin-workspace-sticky'),null);
  dom.window.close();
 });
+
+test('a marked visit displays an explicit test badge without changing its ordinary status',()=>{
+ const dom=new JSDOM('<div></div>');const doc=dom.window.document;
+ try{
+  const {card}=bookingDisclosure(doc,{name:'Илья',service:'Дед Мороз',status:'confirmed',is_test:1},'Дата',false);
+  assert.match(card.querySelector('summary').textContent,/Подтверждено/);
+  assert.equal(card.querySelector('.order-test-badge').textContent,'Тестовый заказ');
+  assert.equal(card.dataset.bookingGroup,'confirmed');
+ }finally{dom.window.close();}
+});
