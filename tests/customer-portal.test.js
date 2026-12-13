@@ -133,3 +133,29 @@ test('on a phone-sized admin card, incoming wishes are shown safely and instruct
  assert.ok(calls.every(call=>!call.payload));
  dom.window.close();
 });
+
+test('standard meeting instructions are opt-in, only for the duo and do not duplicate a personal note',async()=>{
+ const {sql,seed,req,env}=fixture();
+ const duo=seed({email:'guest@example.test',minute:'00',verified:true});
+ const solo=seed({email:'guest@example.test',minute:'01',verified:true});
+ sql.prepare("UPDATE booking_quotes SET snapshot=json_set(snapshot,'$.performerCast','solo') WHERE booking_id=?").run(solo);
+ const sent=[];const old=globalThis.fetch;
+ globalThis.fetch=async (url,options)=>{sent.push(JSON.parse(options.body));return Response.json({id:'synthetic'});};
+ try{
+  await req('customer/request-link',{email:'guest@example.test'});
+  const guest=cookie(await req('customer/redeem',{token:takeToken(sent[0])}));
+  assert.ok(guest);
+  const admin=cookie(await req('admin/login',{password:env.ADMIN_PASSWORD}));assert.ok(admin);
+  const read=async id=>(await (await req('customer/order?id='+id,undefined,guest)).json()).order;
+  assert.equal((await read(duo)).standard_meeting_guide,null);
+  assert.equal((await req('admin/portal-meeting-settings',{enabled:true})).status,401);
+  assert.equal((await req('admin/portal-meeting-settings',{enabled:true},admin)).status,200);
+  assert.match((await read(duo)).standard_meeting_guide,/Первой зайдёт Снегурочка/);
+  assert.equal((await read(solo)).standard_meeting_guide,null);
+  assert.equal((await req('admin/bookings/customer-notes',{id:duo,kind:'meeting',body:'Встречаемся у крыльца.'},admin)).status,201);
+  const updated=await read(duo);
+  assert.equal(updated.standard_meeting_guide,null);
+  assert.equal(updated.notes.find(n=>n.kind==='meeting').body,'Встречаемся у крыльца.');
+  assert.equal(sent.length,1); // Only the customer's sign-in message.
+ }finally{globalThis.fetch=old;}
+});

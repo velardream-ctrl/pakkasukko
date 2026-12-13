@@ -1,9 +1,12 @@
+import {duoMeetingGuide} from './meeting-guide.js?v=1';
 const types={wish:'Клиент · пожелание',update:'Дед Мороз · договорённость',meeting:'Дед Мороз · инструкция по встрече'};
 const template='Я позвоню перед приездом. Если вы приготовили подарки, держите их отдельно от детей и передайте мне после звонка. Если в программе будем зажигать ёлочку, заранее проверьте гирлянду. Если нужен реквизит, договоримся о нём отдельно.';
 const time=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Helsinki',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 
 export function appendCustomerNotes(card,booking,request){
  const doc=card.ownerDocument;
+ let meetingExample=template;
+ try{if(JSON.parse(booking.quote_snapshot||'{}').performerCast==='duo')meetingExample=duoMeetingGuide;}catch{}
  const make=(tag,text,cls)=>{const node=doc.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
  const panel=make('details',undefined,'customer-notes-panel');
  const caption=make('summary','Связь с клиентом'+(booking.customer_note_count?' · пожелания: '+booking.customer_note_count:''));
@@ -23,8 +26,8 @@ export function appendCustomerNotes(card,booking,request){
  kind.onchange=()=>{example.hidden=kind.value!=='meeting';body.placeholder=kind.value==='update'?'Например: заявка на 19:00. По телефону обсудили 18:30. Окончательное время согласуем ближе к дате.':'';};
  kind.onchange();
  example.onclick=()=>{
-  if(!body.value.trim()){body.value=template;body.focus();}
-  else{body.value+='\n\n'+template;body.value=body.value.slice(0,2000);body.focus();}
+  if(!body.value.trim()){body.value=meetingExample;body.focus();}
+  else{body.value+='\n\n'+meetingExample;body.value=body.value.slice(0,2000);body.focus();}
  };
  const publish=make('button','Добавить для клиента','confirm');publish.type='submit';
  const load=make('button','Обновить переписку');load.type='button';
