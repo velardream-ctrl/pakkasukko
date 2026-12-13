@@ -1,3 +1,4 @@
+import {displayRouteCities,routeCities} from '../docs/route-cities.js';
 import {openPublicPageToSearch,publicSearchPage,searchDiscovery} from './public-search.js';
 import {ownerCashReceipt} from './cash-receipts.js';
 import {ownerBookingPrice} from './customer-price.js';
@@ -59,6 +60,12 @@ async function giftWorkshopSettings(env){
 async function fareSettings(env){
  const saved=await setting(env,'travel_fare');
  return saved?JSON.parse(saved):defaultFare;
+}
+async function selectedPublicCities(env){
+ const saved=await setting(env,'public_route_cities');
+ if(!saved)return null;
+ try{const value=JSON.parse(saved);return Array.isArray(value)&&value.every(city=>typeof city==='string')?value:null;}
+ catch{return null;}
 }
 async function bookingState(env){
  const [enabled,mailTest,mailReceived,privacyConfirmed,autoVerification]=await Promise.all([
@@ -125,7 +132,7 @@ async function api(req,env,ctx,url){
  if(path==='/api/public-config'&&method==='GET'){
    const state=await bookingState(env);
    const site=await published(env),content=await getContent(env);
-   return reply({site,content,fares:await fareSettings(env),services:prices(site,content),turnstileSiteKey:state.enabled?env.TURNSTILE_SITE_KEY:'',bookingsEnabled:state.enabled,distanceLookup:await distanceSettings(env),giftWorkshop:await giftWorkshopSettings(env)});
+   return reply({site,content,fares:await fareSettings(env),publicCities:await selectedPublicCities(env),services:prices(site,content),turnstileSiteKey:state.enabled?env.TURNSTILE_SITE_KEY:'',bookingsEnabled:state.enabled,distanceLookup:await distanceSettings(env),giftWorkshop:await giftWorkshopSettings(env)});
  }
  if(path==='/api/gift-code'&&method==='POST'){
   if(!env.DB)return fail('Проверка кода временно недоступна.',503);
@@ -361,6 +368,14 @@ async function api(req,env,ctx,url){
  }
  if(path==='/api/admin/distance-settings'&&method==='GET')return reply(await distanceSettings(env));
  if(path==='/api/admin/distance-settings'&&method==='POST')return await saveDistanceSettings(env,await parse(req))?reply({ok:true}):fail('Проверьте настройки и наличие ключей Google Maps и Routes.');
+ if(path==='/api/admin/public-cities'&&['GET','POST'].includes(method)){
+  const cities=routeCities(await fareSettings(env))||[];
+  if(method==='GET')return reply({cities,published:await selectedPublicCities(env)});
+  const selected=(await parse(req))?.cities;
+  if(!Array.isArray(selected)||selected.length>cities.length||new Set(selected).size!==selected.length||selected.some(city=>typeof city!=='string'||!cities.includes(city)))return fail('Список городов изменился. Откройте настройки заново.');
+  await setSetting(env,'public_route_cities',JSON.stringify(cities.filter(city=>selected.includes(city))));
+  return reply({ok:true});
+ }
  if(path==='/api/admin/travel-fare'&&method==='POST'){
    const f=await parse(req);
    if(!validFare(f))return fail('Проверьте цену топлива, расход, километраж и режим оплаты.');
@@ -653,6 +668,20 @@ export default {async fetch(req,env,ctx){
   const searchable=publicSearchPage(url,response);
   if(searchable)h.delete('X-Robots-Tag');else h.set('X-Robots-Tag','noindex,nofollow');
   const page=new Response(response.body,{status:response.status,statusText:response.statusText,headers:h});
-  return searchable?openPublicPageToSearch(page,req.method):page;
+  const searchPage=searchable?openPublicPageToSearch(page,req.method):page;
+  if(searchable&&req.method==='GET'&&['/','/index.html'].includes(url.pathname)&&searchPage.body){
+   try{
+    const selected=await selectedPublicCities(env);
+    if(selected!==null){
+     const visible=displayRouteCities(await fareSettings(env),selected)||[];
+     const escape=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);
+     const tags=visible.map(city=>'<span data-provider-copy data-route-city>'+escape(city.toUpperCase())+'</span>').join('');
+     const headers=new Headers(searchPage.headers);headers.delete('ETag');headers.delete('Content-Length');headers.set('Cache-Control','no-store');
+     const customized=new Response(searchPage.body,{status:searchPage.status,statusText:searchPage.statusText,headers});
+     return new HTMLRewriter().on('#routes .tags',{element(e){e.setInnerContent(tags,{html:true});}}).transform(customized);
+    }
+   }catch(e){console.error('Pakkasukko city display fallback',e?.message);}
+  }
+  return searchPage;
  }catch(e){console.error('Pakkasukko server exception',e?.message);return fail('Ошибка обработки запроса.',500);}
 }};
