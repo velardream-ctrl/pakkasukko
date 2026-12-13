@@ -601,15 +601,19 @@ workshopForm.addEventListener('submit',async event=>{
 
 $('santaLetterForm').addEventListener('submit',async event=>{
  event.preventDefault();
- const form=event.currentTarget,button=event.submitter;
+ const form=event.currentTarget;
  const fields=Object.fromEntries(new FormData(form));
- if(!confirm('Отправить письмо от Дедушки Мороза на '+fields.email+'?'))return;
- button.disabled=true;
+ const owner=event.submitter?.value==='owner';
+ fields.recipient=owner?'owner':'address';
+ if(!owner&&!fields.email.trim()){status('santaLetterStatus','Введите email получателя.',true);form.elements.email.focus();return;}
+ if(!confirm(owner?'Отправить это письмо только на почту администратора?':'Отправить письмо от Дедушки Мороза на '+fields.email+'?'))return;
+ const buttons=form.querySelectorAll('button[type="submit"]');
+ for(const button of buttons)button.disabled=true;
  status('santaLetterStatus','Отправляем письмо…');
  try{
   await request('/api/admin/santa-letter/send','POST',fields);
-  form.reset();
-  status('santaLetterStatus','Почтовый сервис принял письмо.');
+  if(!owner)form.reset();
+  status('santaLetterStatus',owner?'Почтовый сервис принял письмо для администратора. Текст сохранён в форме.':'Почтовый сервис принял письмо для '+fields.email+'.');
  }catch(error){status('santaLetterStatus',error.message,true);}
- finally{button.disabled=false;}
+ finally{for(const button of buttons)button.disabled=false;}
 });
