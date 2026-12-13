@@ -8,7 +8,7 @@ export async function invoiceView(invoice,id,section="billing",customer=null){
  const logo=p.logo?.startsWith('data:image/png;base64,')?p.logo:'/assets/pakkasukko-medallion.png';
  const rate=Number(p.vatRate.replace(',','.')),net=Math.round(d.total/(1+rate/100));
  const payments=d.advance?'':(d.advancePaid?row('Полученная предоплата / Maksettu ennakko','−'+money(d.advancePaid)):'')+(d.advanceRefund?row('Переплата к возврату / Palautettava liikamaksu',money(d.advanceRefund)):'');
- const totalRows=d.advance?row('Ennakkomaksu / Предоплата',money(d.total)):row('Esiintymis- tai ohjelmapalvelu / Услуга (1 kpl / 1 шт.)',money(d.base))+(d.participants?row('Расходы на поездку / число заказов',money(d.pool)+' / '+d.participants):'')+row('Matkakulut / Транспортные расходы',money(d.travel))+(d.maximum!=null?row('Максимум при бронировании',money(d.maximum)):'');
+ const totalRows=d.advance?row('Ennakkomaksu / Предоплата',money(d.total)):row('Esiintymis- tai ohjelmapalvelu / Услуга (1 kpl / 1 шт.)',money(d.base))+(d.participants?row('Расходы на поездку / число заказов',money(d.pool)+' / '+d.participants):'')+row('Matkakulut / Транспортные расходы',money(d.travel))+(d.adjustment?row('Sovittu hinnanmuutos / Согласованная корректировка',money(d.adjustment)):'')+(d.maximum!=null?row('Максимум при бронировании',money(d.maximum)):'');
  const bank=paymentData(d,invoice.number),showBank=bank&&(!customer||customer.active&&!customer.reported);
  const qr=showBank?(await import('./bank-qr.js')).qrSvg(bank.payload):'';
  const html=`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${d.advance?'Авансовый счёт':'Счёт'} № ${invoice.number} · Pakkasukko</title>

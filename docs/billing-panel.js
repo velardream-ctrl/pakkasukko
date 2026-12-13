@@ -35,10 +35,10 @@ export function invoiceControls(box,b,request,reload){
  if(b.status!=='confirmed'||(b.final_status==='cancelled'&&!b.invoice_number))return;
  const url=op=>'/api/admin/billing/'+op+'?id='+encodeURIComponent(b.id);
  if(b.share!=null){const p=document.createElement('p');p.textContent='Заказов на поездку: '+b.participants+' · Доля: '+euros(b.share);box.append(p);}
- const needsDeparture=!b.invoice_number&&q.travel!=null&&!q.remote&&b.city!=='Kitee'&&b.share==null;
+ const needsDeparture=!b.invoice_number&&!q.giftCoversTravel&&q.travel!=null&&!q.remote&&b.city!=='Kitee'&&b.share==null;
  if(needsDeparture){
    button(box,'Зафиксировать выезд',async()=>{
-     if(!confirm('Зафиксировать подтверждённые заказы в этот город на эту поездку?'))return;
+     if(!confirm('Зафиксировать стоимость дороги? Расходы делятся только между заказами, которые вы связали в поездку.'))return;
      await request(url('depart'),'POST',{});await reload();
    });
  }

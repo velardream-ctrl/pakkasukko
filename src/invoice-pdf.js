@@ -46,6 +46,7 @@ export async function makePDF(d,number,env,origin){
    line('Общие расходы на поездку: '+money(d.pool)+' · Заказов: '+d.participants);
  }
  if(!d.advance)line('Matkakulut / Транспортные расходы: '+money(d.travel));
+ if(!d.advance&&d.adjustment)line('Sovittu hinnanmuutos / Согласованная корректировка: '+money(d.adjustment));
  if(!d.advance&&d.maximum!=null)line('Максимум при бронировании: '+money(d.maximum));
  const rate=Number(p.vatRate.replace(',','.')),net=Math.round(d.total/(1+rate/100));
  line('Veroton / Без налога: '+money(net)+' · ALV '+rate+'%: '+money(d.total-net));

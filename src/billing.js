@@ -1,20 +1,9 @@
 import {santaLetterEmail} from './santa-letter.js';
 import {invoiceView} from './invoice-view.js';
 import {invoiceService} from '../docs/invoice-service.js';
-const eligible=`SELECT b.id,s.start_at,b.city,json_extract(q.snapshot,'$.travel') AS cap,coalesce(json_extract(q.snapshot,'$.tripCost'),json_extract(q.snapshot,'$.travel')) AS cost,
- json_extract(q.snapshot,'$.mode') AS mode
- FROM bookings b JOIN slots s ON s.id=b.slot_id JOIN booking_quotes q ON q.booking_id=b.id
- LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id
- WHERE b.status='confirmed' AND COALESCE(d.final_status,'')!='cancelled' AND t.booking_id IS NULL
- AND json_extract(q.snapshot,'$.remote')=0 AND json_extract(q.snapshot,'$.travel') IS NOT NULL AND b.city!='Kitee' AND COALESCE(json_extract(q.snapshot,'$.giftCoversTravel'),0)=0`;
-export const departureSQL=`WITH eligible AS (${eligible}), target AS (SELECT * FROM eligible WHERE id=?),
- ranked AS (SELECT e.id,e.cap,COUNT(*) OVER() AS n,MIN(e.cost) OVER() AS pool,
- ROW_NUMBER() OVER(ORDER BY e.start_at,e.id) AS pos
- FROM eligible e JOIN target t ON substr(e.start_at,1,10)=substr(t.start_at,1,10)
- AND e.city=t.city AND e.mode=t.mode)
- INSERT INTO trip_shares(booking_id,trip_id,participants,pool,share,departed)
- SELECT id,?,n,pool,MIN(cap,CAST(pool/n AS INTEGER)+(pos<=pool%n)),? FROM ranked`;
-const bookingSQL=`SELECT b.*,s.start_at,q.snapshot,d.final_status,t.participants,t.pool,t.share
+import {departureSQL,estimateTripShare} from './trip-cost.js';
+export {departureSQL};
+const bookingSQL=`SELECT b.*,s.start_at,q.snapshot,d.final_status,t.participants,t.pool,t.share,(SELECT total_cents FROM booking_price_overrides WHERE booking_id=b.id) AS override_cents
  FROM bookings b JOIN slots s ON s.id=b.slot_id LEFT JOIN booking_quotes q ON q.booking_id=b.id
  LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id WHERE b.id=?`;
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki'}).format(new Date());
@@ -69,10 +58,12 @@ export async function billing(req,env,path,reply){
    let input;
    try{input=preview&&req.headers.get('Content-Type')?.includes('application/x-www-form-urlencoded')?JSON.parse((await req.formData()).get('document')):await req.json();}catch{return fail('Неверные данные счёта.');}
    if(!input||typeof input!=='object')return fail('Неверные данные счёта.');
-   const base=q.base??cents(input.base),travel=b.share??q.travel??cents(input.travel);
+   const estimate=preview&&pendingTrip?await estimateTripShare(db,id):null;
+   const base=q.base??cents(input.base),travel=b.share??estimate?.share??q.travel??cents(input.travel);
    const paid=await db.prepare("SELECT amount,refunded_amount FROM prepayment_requests WHERE booking_id=? AND status IN('paid','refunded')").bind(id).first();
    const advancePaid=paid?paid.amount-paid.refunded_amount:0;
    if(base==null||travel==null)return fail('Укажите согласованные суммы в евро.');
+   const total=b.override_cents??base+travel,adjustment=total-base-travel;
    const buyer=String(input.buyer||b.name).trim().slice(0,200),address=String(input.address||b.address+', '+b.city).trim().slice(0,350);
    const issued=preview&&day()<b.start_at.slice(0,10)?b.start_at.slice(0,10):day(),due=new Date(issued+'T12:00:00Z');due.setUTCDate(due.getUTCDate()+Number(p.terms));
    const defaults=invoiceService(b.service,q.remote,q);
@@ -80,7 +71,7 @@ export async function billing(req,env,path,reply){
    const serviceFi=description(input.serviceFi,defaults.fi),serviceRu=description(input.serviceRu,defaults.ru);
    if(!serviceFi||serviceFi.length>220||serviceRu===null||serviceRu.length>220)return fail('Проверьте наименование услуги (до 220 символов).');
    const doc={seller:p,buyer,address,service:serviceFi,serviceFi,serviceRu,
-     date:b.start_at.slice(0,10),city:b.city,issued,due:due.toISOString().slice(0,10),base,travel,total:base+travel,advancePaid,remaining:Math.max(0,base+travel-advancePaid),advanceRefund:Math.max(0,advancePaid-base-travel),
+     date:b.start_at.slice(0,10),city:b.city,issued,due:due.toISOString().slice(0,10),base,travel,adjustment,total,advancePaid,remaining:Math.max(0,total-advancePaid),advanceRefund:Math.max(0,advancePaid-total),
      maximum:q.total??null,participants:b.participants,pool:b.pool,quote:q};
    if(preview){
      doc.preview=true;doc.pendingTrip=pendingTrip;
@@ -89,9 +80,9 @@ export async function billing(req,env,path,reply){
      const bytes=await makePDF(doc,'TEST',env,url.origin);
      return new Response(bytes,{headers:{'Content-Type':'application/pdf','Content-Disposition':'inline; filename="Pakkasukko-TEST.pdf"','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
    }
-   await db.prepare("INSERT INTO invoices(booking_id,document) SELECT ?,? WHERE EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.id=? AND b.status='confirmed' AND COALESCE(d.final_status,'')!='cancelled') ON CONFLICT(booking_id) DO NOTHING").bind(id,JSON.stringify(doc),id).run();
+   await db.prepare("INSERT INTO invoices(booking_id,document) SELECT ?,? WHERE EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.id=? AND b.status='confirmed' AND COALESCE(d.final_status,'')!='cancelled' AND COALESCE((SELECT total_cents FROM booking_price_overrides WHERE booking_id=b.id),-1)=?) ON CONFLICT(booking_id) DO NOTHING").bind(id,JSON.stringify(doc),id,b.override_cents??-1).run();
    invoice=await db.prepare('SELECT number FROM invoices WHERE booking_id=?').bind(id).first();
-   return invoice?reply({number:invoice.number}):fail('Заказ отменён.',409);
+   return invoice?reply({number:invoice.number}):fail('Заказ отменён или сумма изменилась. Обновите заявку.',409);
  }
  if(!invoice)return fail('Сначала выпишите счёт.',409);
  if(path==='view'&&req.method==='GET')return invoiceView(invoice,id);

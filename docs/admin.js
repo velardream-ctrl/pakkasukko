@@ -1,3 +1,4 @@
+import {appendBookingPrice,appendTripGroup} from './booking-price-admin.js?v=1';
 import {checkAdminRelease} from './admin-update.js?v=1';
 import {appendCustomerNotes} from './customer-notes-admin.js?v=1-wish-approval';
 import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,appendBookingEmailStatus} from './admin-shell.js?v=7';
@@ -6,7 +7,7 @@ import {giftKinds} from './gift-codes.js';
 import {appendBookingReferral,focusReferralBooking,referralCardId} from './booking-referral.js?v=1';
 import {headingControls,introHeading} from './text-presentation.js';
 import {initial} from './site.js?v=70';
-import {sellerForm,invoiceControls} from './billing-panel.js';
+import {sellerForm,invoiceControls} from './billing-panel.js?v=price-trip-1';
 import {prepaymentControls} from './prepayment-panel.js?v=65';
 import {applyBrand} from './site.js';
 import {musicAdmin} from './music-admin.js';
@@ -531,6 +532,8 @@ function render(){
   }
   if(v.message)textBlock(item,'p',v.message);
   appendCustomerNotes(item,v,request);
+  appendBookingPrice(item,v,request);
+  appendTripGroup(item,v,request);
   const preparation=el('details'),heading=el('summary','✎ Редактировать заказ · подготовка праздника');
   preparation.append(heading);
   if(v.guest_count!=null)textBlock(preparation,'p','Гостей: '+v.guest_count);
