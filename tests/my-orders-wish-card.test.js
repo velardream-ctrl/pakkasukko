@@ -97,3 +97,47 @@ test('a redeemed gift changes to a timestamped history message and removes every
   assert.equal(document.querySelector('#wish').value,'Мой незавершённый текст');
  }finally{dom.window.close();}
 });
+
+test('customer receives new messages and approved wishes without losing a focused editor or new draft',async()=>{
+ const dom=new JSDOM(html,{url:'https://calendar.test/my-orders',runScripts:'outside-only',pretendToBeVisual:true});
+ const {document,Event}=dom.window;
+ try{
+  const id=crypto.randomUUID(),wishId=crypto.randomUUID(),date='2026-12-13T16:00:00Z';
+  const ticks=[];dom.window.setInterval=(callback,delay)=>{ticks.push({callback,delay});return ticks.length;};
+  let hidden=false;Object.defineProperty(document,'hidden',{get:()=>hidden});
+  let communicationReads=0,orderOpens=0;
+  let notes=[{id:wishId,author:'client',kind:'wish',body:'Первый вариант.',created_at:date}];
+  let wish_proposals=[{id:wishId,target_note_id:null,status:'approved',body:notes[0].body,created_at:date}];
+  const wish_window={can_edit:true,deadline:'2026-12-29'};
+  const order={id,status:'confirmed',service:'Праздник',start_at:'2026-12-30T18:30',notes,wish_window,wish_proposals};
+  dom.window.fetch=async(path,options={})=>{
+   assert.equal(options.method,'GET');
+   if(path.includes('/orders?'))return Response.json({orders:[order],hasMore:false});
+   if(path.includes('/order?')){orderOpens++;return Response.json({order});}
+   if(path.includes('/order-communication?')){communicationReads++;return Response.json({notes,wish_proposals,wish_window});}
+   if(path.includes('/order-price?'))return Response.json({price:null});
+   throw Error(path);
+  };
+  dom.window.eval(script);await tick();document.querySelector('.order-row').click();await tick();
+  const card=document.querySelector('#notes article');
+  const draft=document.querySelector('#wish');draft.value='Несохранённое пожелание';
+  card.querySelector('button').click();
+  const editor=card.querySelector('textarea');editor.value='Несохранённая правка';
+  notes=[{...notes[0],body:'Обновлено в другом окне.'},{id:'meeting',author:'owner',kind:'meeting',body:'Подарки оставьте у двери.',created_at:date}];
+  wish_proposals=[...wish_proposals,{id:'new',status:'pending',body:'Другое пожелание.',created_at:date}];
+  const refresh=ticks.find(x=>x.delay===4000).callback;
+  hidden=true;await refresh();await tick();assert.equal(communicationReads,0);
+  hidden=false;document.dispatchEvent(new Event('visibilitychange'));await tick();
+  assert.equal(communicationReads,1);
+  assert.match(document.querySelector('#meetingNotes').textContent,/Подарки оставьте у двери/);
+  assert.match(document.querySelector('#notes').textContent,/На согласовании/);
+  assert.equal(document.querySelector('#notes article'),card);
+  assert.equal(document.activeElement,editor);assert.equal(editor.value,'Несохранённая правка');
+  assert.equal(draft.value,'Несохранённое пожелание');
+  card.querySelector('form button[type=button]').click();
+  draft.focus();await refresh();await tick();
+  assert.match(document.querySelector('#notes article').textContent,/Обновлено в другом окне/);
+  assert.equal(document.activeElement,draft);assert.equal(draft.value,'Несохранённое пожелание');
+  assert.equal(orderOpens,1,'background updates do not reopen the order');
+ }finally{dom.window.close();}
+});
