@@ -101,3 +101,20 @@ test('order cards show the original submission instant in Finnish local time',()
  }
  dom.window.close();
 });
+
+test('email confirmation sits beside the visit status and uses explicit red and green labels',async()=>{
+ const {appendBookingEmailStatus}=await import('../docs/admin-shell.js');
+ const dom=new JSDOM('<div class="booking-header-status"><span>Ожидает</span></div>');
+ const box=dom.window.document.querySelector('div');
+ const missing=appendBookingEmailStatus(box,null);
+ assert.equal(missing,null);
+ const pending=appendBookingEmailStatus(box,'verify');
+ assert.equal(pending.classList.contains('email-unverified'),true);
+ assert.match(pending.textContent,/ещё не подтвердил заявку по email/);
+ pending.remove();
+ const accepted=appendBookingEmailStatus(box,'confirmed');
+ assert.equal(accepted.classList.contains('email-verified'),true);
+ assert.equal(accepted.textContent,'Клиент подтвердил заявку по email');
+ assert.deepEqual([...box.children].map(c=>c.textContent),['Ожидает','Клиент подтвердил заявку по email']);
+ dom.window.close();
+});

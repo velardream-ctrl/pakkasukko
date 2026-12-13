@@ -1,5 +1,5 @@
 import {checkAdminRelease} from './admin-update.js?v=1';
-import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt} from './admin-shell.js?v=6';
+import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,appendBookingEmailStatus} from './admin-shell.js?v=7';
 import {mountMailbox} from './mailbox-admin.js?v=2';
 import {giftKinds} from './gift-codes.js';
 import {headingControls,introHeading} from './text-presentation.js';
@@ -446,13 +446,15 @@ function render(){
  }
  for(const v of state.bookings){
   const item=el('article',undefined,'record');item.dataset.bookingGroup=bookingGroup(v);textBlock(item,'h3',format(v.start_at)+' — '+format(v.end_at));
-  textBlock(item,'span',v.final_status?({completed:'Выполнено',cancelled:'Отменено'}[v.final_status]||v.final_status):v.deposit_status==='requested'?'Резерв · ожидает предоплату':v.deposit_status==='paid'?'Предоплата получена':({pending:'Ожидает',confirmed:'Подтверждено',declined:'Отклонено'}[v.status]||v.status),'pill '+v.status);
+  const badges=el('div',undefined,'booking-header-status');
+  textBlock(badges,'span',v.final_status?({completed:'Выполнено',cancelled:'Отменено'}[v.final_status]||v.final_status):v.deposit_status==='requested'?'Резерв · ожидает предоплату':v.deposit_status==='paid'?'Предоплата получена':({pending:'Ожидает',confirmed:'Подтверждено',declined:'Отклонено'}[v.status]||v.status),'pill '+v.status);
+  appendBookingEmailStatus(badges,v.receipt_stage);
+  item.append(badges);
   textBlock(item,'p',v.name+' · '+v.service);
   textBlock(item,'p','Телефон: '+v.phone+' · Email: '+(v.email||'—'));
   textBlock(item,'p','Адрес: '+v.city+', '+v.address);
   const pin=JSON.parse(v.quote_snapshot||'{}').destinationPin;if(pin&&Number.isFinite(pin.lat)&&Number.isFinite(pin.lng)){const a=el('a','Открыть точку на карте ↗');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pin.lat+','+pin.lng);a.target='_blank';a.rel='noopener noreferrer';item.append(a);}
   if(v.receipt_mail){
-   textBlock(item,'p',v.receipt_stage==='confirmed'?'Клиент подтвердил заявку по email':'Заявка получена · клиент ещё не подтвердил по email');
    const labels={pending:'Ожидает решения владельца',failed:'Ошибка отправки',accepted:'Принято почтовым сервисом',review:'Проверьте отправку в Resend. Срок безопасного повтора истёк.'};
    textBlock(item,'p',(v.receipt_stage==='confirmed'?'Письмо после подтверждения · ':'Письмо для проверки заявки · ')+labels[v.receipt_mail]);
    textBlock(item,'p','Проверочная отправка администратору · '+labels[v.receipt_preview]);
