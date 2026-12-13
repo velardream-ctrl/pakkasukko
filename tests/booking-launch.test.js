@@ -14,7 +14,7 @@ function fixture(){
   return {bind:(...values)=>prepare(sql,values),first:()=>statement.get(...args),all:()=>({results:statement.all(...args)}),
    run:()=>{const r=statement.run(...args);return {meta:{changes:r.changes,last_row_id:r.lastInsertRowid}};}};
  }
- const env={DB:{prepare},SESSION_SECRET:crypto.randomUUID(),ADMIN_PASSWORD:'a_very_good_test_password',ACCEPT_BOOKINGS:'true'};
+ const env={DB:{prepare,batch(entries){sqlite.exec('BEGIN');try{const results=entries.map(e=>e.run());sqlite.exec('COMMIT');return results;}catch(error){sqlite.exec('ROLLBACK');throw error;}}},SESSION_SECRET:crypto.randomUUID(),ADMIN_PASSWORD:'a_very_good_test_password',ACCEPT_BOOKINGS:'true'};
  let cookie='';
  async function request(path,body){
   const response=await worker.fetch(new Request('https://calendar.test/api/'+path,{
@@ -95,7 +95,6 @@ test('deploy preserves external mail configuration requirements and does not aut
 test('booking saves the chosen pin, freezes the approved price, and refuses stale quotes',async()=>{
  const {request,login,sqlite,env}=fixture();
  const {quote}=await import('../docs/fares.js');
- env.DB.batch=async statements=>{sqlite.exec('BEGIN');try{for(const s of statements)s.run();sqlite.exec('COMMIT');}catch(e){sqlite.exec('ROLLBACK');throw e;}};
  Object.assign(env,{TURNSTILE_SITE_KEY:'site',TURNSTILE_SECRET:'secret',OWNER_EMAIL:'owner@example.test',FROM_EMAIL:'from@example.test',RESEND_API_KEY:'test'});
  for(const key of ['enabled','mail_test','mail_received','privacy_confirmed'])sqlite.prepare('INSERT INTO booking_settings VALUES(?,?)').run(key,'true');
  await login();
@@ -108,7 +107,10 @@ test('booking saves the chosen pin, freezes the approved price, and refuses stal
  try{
    globalThis.fetch=async()=>Response.json({success:true});
    const created=await request('bookings',body);assert.equal(created.status,201);
-   const {id}=await created.json();
+   const {id,receipts}=await created.json();
+   assert.equal(receipts[0].friendGiftPending,true);
+   assert.equal(Object.hasOwn(receipts[0],'code'),false);
+   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM booking_bonuses').get().n,0);
    const saved=()=>JSON.parse(sqlite.prepare('SELECT snapshot FROM booking_quotes WHERE booking_id=?').get(id).snapshot);
    assert.equal(saved().total,5880);
    assert.deepEqual(saved().destinationPin,body.destinationPin);
@@ -124,7 +126,6 @@ test('booking saves the chosen pin, freezes the approved price, and refuses stal
 test('multiple times keep their own addresses, freeze a single trip and produce immutable invoices',async()=>{
  const {request,login,sqlite,env}=fixture();
  const {quote}=await import('../docs/fares.js');
- env.DB.batch=async statements=>{sqlite.exec('BEGIN');try{for(const s of statements)s.run();sqlite.exec('COMMIT');}catch(e){sqlite.exec('ROLLBACK');throw e;}};
  Object.assign(env,{TURNSTILE_SITE_KEY:'site',TURNSTILE_SECRET:'secret',OWNER_EMAIL:'owner@example.test',FROM_EMAIL:'from@example.test',RESEND_API_KEY:'test'});
  for(const key of ['enabled','mail_test','mail_received','privacy_confirmed'])sqlite.prepare('INSERT INTO booking_settings VALUES(?,?)').run(key,'true');
  await login();
@@ -278,7 +279,6 @@ test('holiday tariff edits persist across separate admin dashboard reads, and in
 test('owner-set performer rates persist; quotes are server-priced and require a long enough slot',async()=>{
  const {request,login,sqlite,env}=fixture();
  const {quote,performanceChoice}=await import('../docs/fares.js');
- env.DB.batch=async statements=>{sqlite.exec('BEGIN');try{for(const step of statements)step.run();sqlite.exec('COMMIT');}catch(e){sqlite.exec('ROLLBACK');throw e;}};
  Object.assign(env,{TURNSTILE_SITE_KEY:'site',TURNSTILE_SECRET:'secret',OWNER_EMAIL:'owner@example.test',FROM_EMAIL:'from@example.test',RESEND_API_KEY:'test'});
  for(const key of ['enabled','mail_test','mail_received','privacy_confirmed'])sqlite.prepare('INSERT INTO booking_settings VALUES(?,?)').run(key,'true');
  await login();
@@ -312,7 +312,6 @@ test('owner-set performer rates persist; quotes are server-priced and require a 
 
 test('advance invoice reserves a slot, bank confirmation is manual, final quote deducts paid advance and refund',async()=>{
  const {request,login,sqlite,env}=fixture();
- env.DB.batch=async statements=>{sqlite.exec('BEGIN');try{for(const statement of statements)statement.run();sqlite.exec('COMMIT');}catch(error){sqlite.exec('ROLLBACK');throw error;}};
  Object.assign(env,{TURNSTILE_SITE_KEY:'site',TURNSTILE_SECRET:'secret',OWNER_EMAIL:'owner@example.test',FROM_EMAIL:'from@example.test',RESEND_API_KEY:'test'});
  for(const key of ['enabled','mail_test','mail_received','privacy_confirmed'])sqlite.prepare("INSERT INTO booking_settings(key,value) VALUES(?,?)").run(key,'true');
  sqlite.prepare("INSERT INTO booking_settings(key,value) VALUES('billing_profile',?)").run(JSON.stringify({name:'Karjalas',owner:'Artist',businessId:'3445587-1',address:'Kitee Finland',iban:'FI0000',bic:'ABCDFIHH',contact:'',vatRate:'0',vatId:'',vatNote:'No VAT',terms:'14',logo:''}));
@@ -355,7 +354,6 @@ test('advance invoice reserves a slot, bank confirmation is manual, final quote 
 
 test('Stripe links remain private and signed webhooks alone confirm the 50 euro deposit',async()=>{
  const {request,login,sqlite,env}=fixture();
- env.DB.batch=async statements=>{sqlite.exec('BEGIN');try{for(const statement of statements)statement.run();sqlite.exec('COMMIT');}catch(error){sqlite.exec('ROLLBACK');throw error;}};
  Object.assign(env,{TURNSTILE_SITE_KEY:'site',TURNSTILE_SECRET:'secret',OWNER_EMAIL:'owner@example.test',FROM_EMAIL:'from@example.test',RESEND_API_KEY:'test',
   STRIPE_SECRET_KEY:'sk_test_testkey',STRIPE_WEBHOOK_SECRET:'whsec_somethingsecret'});
  for(const key of ['enabled','mail_test','mail_received','privacy_confirmed'])sqlite.prepare("INSERT INTO booking_settings(key,value) VALUES(?,?)").run(key,'true');
@@ -412,11 +410,6 @@ test('Stripe links remain private and signed webhooks alone confirm the 50 euro 
 
 test('owner issues a gift and it is redeemed atomically with a free booking',async()=>{
  const {request,login,sqlite,env}=fixture();
- env.DB.batch=async statements=>{
-   sqlite.exec('BEGIN');
-   try{for(const statement of statements)statement.run();sqlite.exec('COMMIT');}
-   catch(error){sqlite.exec('ROLLBACK');throw error;}
- };
  Object.assign(env,{TURNSTILE_SITE_KEY:'site',TURNSTILE_SECRET:'secret',OWNER_EMAIL:'owner@example.test',FROM_EMAIL:'from@example.test',RESEND_API_KEY:'test'});
  for(const key of ['enabled','mail_test','mail_received','privacy_confirmed'])sqlite.prepare('INSERT INTO booking_settings VALUES(?,?)').run(key,'true');
  assert.equal((await request('admin/gift-codes')).status,401);
