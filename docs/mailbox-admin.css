@@ -21,3 +21,9 @@
  .mail-subject{grid-column:1/-1;grid-row:2}
  .mail-date{grid-column:2;grid-row:1;font-size:.72rem}
 }
+
+@media(max-width:680px){
+ .mail-compose-reading, #mailboxPanel.mailbox-reading > h2, #mailboxPanel.mailbox-reading > nav, #mailboxPanel.mailbox-reading > .mail-toolbar, #mailboxPanel.mailbox-reading > .mail-export{display:none!important}
+ #mailboxPanel.mailbox-reading .mail-reader{margin:0}
+ #mailboxPanel.mailbox-reading #mailStatus:empty{display:none}
+}

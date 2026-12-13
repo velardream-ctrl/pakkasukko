@@ -7,6 +7,7 @@ const dateFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Helsinki',day
 export function mountMailbox(doc,win,request,publishUnread){
  const $=id=>doc.getElementById(id);
  const list=$('messageList'), reader=$('mailReader'), status=$('mailStatus'), empty=$('messageEmpty');
+ const panel=$('mailboxPanel'), compose=$('mailCompose');
  const listView=$('mailListView'), paginate=$('mailPagination'), readAll=$('mailReadAll'), unreadLink=$('mailUnread');
  let page=1,folder=null,serial=0,selected=null,unread=0,loaded=false;
  const node=(tag,text,className)=>{
@@ -38,6 +39,7 @@ export function mountMailbox(doc,win,request,publishUnread){
  function closeReader({focus=false}={}){
   const prior=selected;
   selected=null;
+  panel.classList.remove('mailbox-reading');compose?.classList.remove('mail-compose-reading');
   reader.hidden=true;reader.replaceChildren();
   listView.hidden=false;
   if(focus){
@@ -127,6 +129,7 @@ export function mountMailbox(doc,win,request,publishUnread){
    const row=[...list.querySelectorAll('button[data-mail-id]')].find(button=>button.dataset.mailId===id);
    if(row&&letter.status==='read')row.classList.remove('mail-unread');
    listView.hidden=true;reader.hidden=false;
+   panel.classList.add('mailbox-reading');compose?.classList.add('mail-compose-reading');
    const back=btn('‹ К списку',()=>refresh({focus:true}));
    const title=node('h3',letter.subject||'(без темы)');title.tabIndex=-1;
    const outgoing=letter.id.startsWith('sent:');
@@ -154,7 +157,8 @@ export function mountMailbox(doc,win,request,publishUnread){
     const show=btn('Показать вложения',()=>showFiles(letter,region,rev));
     reader.append(show,region);
    }
-   reader.append(toolbar);title.focus();
+   reader.append(toolbar);title.focus({preventScroll:true});
+   if(typeof panel.scrollIntoView==='function')panel.scrollIntoView({block:'start'});
   }catch(error){
    if(rev===serial&&current()){selected=null;feedback(error.message,true);}
   }

@@ -1,6 +1,6 @@
 import {checkAdminRelease} from './admin-update.js?v=1';
 import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt} from './admin-shell.js?v=6';
-import {mountMailbox} from './mailbox-admin.js?v=1';
+import {mountMailbox} from './mailbox-admin.js?v=2';
 import {giftKinds} from './gift-codes.js';
 import {headingControls,introHeading} from './text-presentation.js';
 import {initial} from './site.js?v=70';
