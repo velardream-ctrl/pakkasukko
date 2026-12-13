@@ -6,7 +6,7 @@ export function appendTestOrderToggle(container,order,kind,request,onChanged){
  const explanation='Тестовые заказы не учитываются в выручке и поездках с реальными клиентами.';
  label.title=explanation;field.setAttribute('aria-description',explanation);
  label.append(field,doc.createTextNode('Тестовый заказ'));
- save.type='submit';save.textContent='Сохранить';save.setAttribute('aria-label','Сохранить отметку тестового заказа');feedback.setAttribute('role','status');
+ save.type='submit';save.textContent='Сохранить отметку';feedback.setAttribute('role','status');
  form.append(label,save,feedback);container.append(form);
  form.onsubmit=async event=>{
   event.preventDefault();
