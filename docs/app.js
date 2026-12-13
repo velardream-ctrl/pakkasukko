@@ -48,8 +48,8 @@ async function activate(){
     addEventListener('resize',()=>{redraw();document.dispatchEvent(new Event('pakkasukko:layout'));});
     // Ordinary visitors receive no editing UI. Authentication is validated by the Worker.
     try{
-      const {startInlineEditor}=await import('./inline-editor.js?v=76');
-      await startInlineEditor({model,fields:boundFields,currentDevice,fares:config.fares,spatialPhoto,onAdmin:()=>{ownerPreview=true;}});
+      const {startInlineEditor}=await import('./inline-editor.js?v=77-city-display');
+      await startInlineEditor({model,fields:boundFields,currentDevice,fares:config.fares,publicCities:config.publicCities,spatialPhoto,onAdmin:()=>{ownerPreview=true;}});
     }catch(err){console.warn('Inline editor unavailable',err?.message);}
     // Open availability is public and needs no login, cookies or Turnstile.
     // Sending personal information is a separate owner-controlled feature.
