@@ -139,6 +139,41 @@ async function mountHeadingQuickEditor(){
  }catch(e){box.textContent=e.message;}
 }
 $('textAppearance')?.addEventListener('toggle',()=>{if($('textAppearance').open)mountHeadingQuickEditor();});
+const publicCitiesPanel=$('publicCitiesSettings'),publicCitiesForm=$('publicCitiesForm');
+let loadingPublicCities=false,savingPublicCities=false,publicCitiesDirty=false;
+async function loadPublicCities(){
+ if(loadingPublicCities||savingPublicCities||publicCitiesDirty)return;
+ loadingPublicCities=true;
+ const fields=$('publicCitiesFields'),choices=$('publicCitiesChoices');fields.disabled=true;
+ status('publicCitiesStatus','Загрузка городов…');
+ try{
+  const {cities,published}=await request('/api/admin/public-cities');
+  choices.replaceChildren();
+  for(const city of cities){
+   const label=document.createElement('label'),input=document.createElement('input');
+   label.style.cssText='display:flex;flex-direction:row;align-items:center;gap:8px;margin:6px 0;font-size:14px';
+   input.type='checkbox';input.name='publicCity';input.value=city;
+   input.style.cssText='width:16px;height:16px;min-height:0;margin:0;padding:0;flex:0 0 16px';
+   input.checked=published===null||published.includes(city);
+   label.append(input,document.createTextNode(city));choices.append(label);
+  }
+  status('publicCitiesStatus',published===null?'Пока показываются все города из тарифов.':'Снятые с показа города остаются доступны в заявке.');
+  fields.disabled=false;
+ }catch(e){status('publicCitiesStatus',e.message,true);}
+ finally{loadingPublicCities=false;}
+}
+publicCitiesPanel.addEventListener('toggle',()=>{if(publicCitiesPanel.open)loadPublicCities();});
+publicCitiesForm.addEventListener('change',()=>{publicCitiesDirty=true;status('publicCitiesStatus','Есть несохранённые изменения.');});
+publicCitiesForm.addEventListener('submit',async e=>{
+ e.preventDefault();const fields=$('publicCitiesFields');if(fields.disabled||savingPublicCities)return;
+ const cities=[...fields.querySelectorAll('input:checked')].map(input=>input.value);
+ savingPublicCities=true;fields.disabled=true;
+ try{
+  await request('/api/admin/public-cities','POST',{cities});
+  publicCitiesDirty=false;status('publicCitiesStatus','Список сохранён. Показано городов: '+cities.length+'.');
+ }catch(e){status('publicCitiesStatus',e.message,true);}
+ finally{fields.disabled=false;savingPublicCities=false;}
+});
 async function loadDistanceSettings(){try{const s=await request('/api/admin/distance-settings');$('distanceOrigin').value=s.origin;$('distanceLimit').value=s.dailyLimit;$('distanceEnabled').checked=s.enabled;$('distanceEnabled').disabled=!s.configured;$('distanceKeyStatus').textContent=s.configured?'Ключи подключены. Проверьте ограничения и квоты Google Cloud.':'Ключи пока не подключены. Сохранённые тарифы работают без карты.';}catch(e){status('distanceStatus',e.message,true);}}
 $('distanceSettings')?.addEventListener('toggle',()=>{if($('distanceSettings').open)loadDistanceSettings();});
 $('distanceForm').onsubmit=async e=>{e.preventDefault();try{await request('/api/admin/distance-settings','POST',{origin:$('distanceOrigin').value,enabled:$('distanceEnabled').checked,dailyLimit:$('distanceLimit').valueAsNumber});status('distanceStatus','Сохранено.');}catch(e){status('distanceStatus',e.message,true);}};
