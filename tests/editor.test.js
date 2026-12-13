@@ -12,7 +12,7 @@ function fixture(){
     const stmt=sqlite.prepare(sql);
     return {bind:(...values)=>prepare(sql,values),first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)}),run:()=>{const v=stmt.run(...args);return {meta:{changes:v.changes,last_row_id:v.lastInsertRowid}};}};
   }
-  const env={DB:{prepare},SESSION_SECRET:crypto.randomUUID(),ADMIN_PASSWORD:crypto.randomUUID()};
+  const env={DB:{prepare,batch(entries){sqlite.exec('BEGIN');try{const results=entries.map(e=>e.run());sqlite.exec('COMMIT');return results;}catch(error){sqlite.exec('ROLLBACK');throw error;}}},SESSION_SECRET:crypto.randomUUID(),ADMIN_PASSWORD:crypto.randomUUID()};
   let cookie='';
   async function request(path,body,origin='https://preview.test'){
     const r=await worker.fetch(new Request('https://preview.test/api/'+path,{method:body?'POST':'GET',headers:{Origin:origin,Cookie:cookie,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}),env,{});

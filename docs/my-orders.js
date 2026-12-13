@@ -125,7 +125,11 @@ function drawOrder(order,focus){
  add('Имя',order.name);add('Email',order.email);add('Телефон',order.phone);add('Адрес',[order.city,order.address].filter(Boolean).join(', '));
  $('originalMessage').textContent=order.message||'В исходной заявке дополнительные пожелания не указаны.';
  bonusCode=order.bonus?.code||'';
- $('bonusPanel').hidden=!bonusCode;
+ $('bonusPanel').hidden=!bonusCode&&!order.friend_gift_pending;
+ $('bonusActive').hidden=!bonusCode;
+ $('bonusExpiry').textContent=order.friend_gift_pending&&!bonusCode
+  ?'Подарочный код на 5 € для друзей появится здесь после того, как Дед Мороз подтвердит визит. Подтверждение email само по себе не подтверждает визит.'
+  :'';
  $('bonusText').value='';
  say($('bonusStatus'));
  if(bonusCode){

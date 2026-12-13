@@ -33,3 +33,16 @@ test('responsive holiday styling and cache versions are wired into the site',()=
  const html=readFileSync(new URL('../docs/index.html',import.meta.url),'utf8');
  assert.match(css,/@media\(max-width:560px\)/);assert.match(css,/prefers-reduced-motion/);assert.match(html,/booking-receipt\.css\?v=2/);assert.ok(Number(html.match(/app\.js\?v=(\d+)/)?.[1])>=80);
 });
+
+test('eligible submitted request announces a future gift, not an already usable coupon',()=>{
+ const restore=setup();try{
+  const time='2026-12-24T17:30';
+  const eligible=showBookingReceipt({receipts:[{time,friendGiftPending:true}]},'Визит','Kitee');
+  assert.match(eligible.querySelector('.receipt-gift-pending').textContent,/5 € появится после подтверждения визита/);
+  assert.match(eligible.textContent,/Ожидает согласования/);
+  assert.doesNotMatch(eligible.textContent,/BONUS-/);
+  eligible.close();
+  const paid=showBookingReceipt({receipts:[{time,friendGiftPending:false,paymentUrl:'/invoice'}]},'Визит','Kitee');
+  assert.equal(paid.querySelector('.receipt-gift-pending'),null);
+ }finally{restore();}
+});

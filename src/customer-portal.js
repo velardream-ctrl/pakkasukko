@@ -126,6 +126,7 @@ async function portalOrder(db,email,id){
  // Allowlist only contact data supplied by the customer and public status. Neither
  // owner notes, program prep fields, payment data, nor quote JSON are returned.
  const row=await db.prepare(`SELECT b.id,b.name,${programName},b.status,d.final_status,b.phone,b.email,b.city,b.address,b.message,b.created_at,
+  NOT EXISTS(SELECT 1 FROM booking_quotes eligible WHERE eligible.booking_id=b.id AND json_extract(eligible.snapshot,'$.prepayment.amount')>0) AS friend_gift_eligible,
   s.start_at,s.end_at,COALESCE(origin.requested_start,(SELECT old_start FROM booking_moves WHERE booking_id=b.id ORDER BY created_at,id LIMIT 1),s.start_at) AS requested_start,
   COALESCE(origin.requested_end,(SELECT old_end FROM booking_moves WHERE booking_id=b.id ORDER BY created_at,id LIMIT 1),s.end_at) AS requested_end,
   (SELECT CASE WHEN json_extract(snapshot,'$.performerCast')='duo' THEN 'Дед Мороз и Снегурочка' WHEN json_extract(snapshot,'$.performerCast') IS NOT NULL THEN 'Дед Мороз' ELSE NULL END FROM booking_quotes WHERE booking_id=b.id) AS cast,
@@ -136,7 +137,9 @@ async function portalOrder(db,email,id){
   WHERE a.source_booking_id=? AND a.expires_unix>unixepoch('now') AND c.state='gifted'
   AND ?='confirmed' AND COALESCE(?,'')<>'cancelled'
   AND NOT EXISTS(SELECT 1 FROM gift_redemptions r WHERE r.code=a.code)`).bind(id,row.status,row.final_status).first();
- return {...row,bonus:bonus||null,notes:await orderNotes(db,id),
+ const {friend_gift_eligible,...publicOrder}=row;
+ return {...publicOrder,bonus:bonus||null,friend_gift_pending:Boolean(friend_gift_eligible)&&row.status==='pending'&&!row.final_status,
+  notes:await orderNotes(db,id),
   wish_window:wishWindow(row.start_at,row.status,row.final_status),wish_proposals:await listWishProposals(db,id)};
 }
 async function orderNotes(db,id,ownerView=false){

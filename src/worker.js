@@ -10,7 +10,7 @@ import {applyDecember2026} from './december-2026.js';
 import {decemberSlotAllowed,decemberNotice} from '../docs/december-availability.js';
 import {CalendarLive,calendarMutation,connectCalendar,notifyCalendar} from './calendar-live.js';
 export {CalendarLive};
-import {issueBookingBonus} from './booking-bonus.js';
+import {confirmBookingWithBonus,issueBookingBonus} from './booking-bonus.js';
 import {availableGiftCode,giftAdmin} from './gift-codes.js';
 import {discountVisit} from '../docs/gift-codes.js';
 import {distanceSettings,saveDistanceSettings,lookupDistance} from './city-distance.js';
@@ -251,7 +251,7 @@ async function api(req,env,ctx,url){
      if(gift)statements.push(env.DB.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').bind(gift.code,id,now()));
      let paymentUrl;
      if(autoEligible&&payment){const doc=autoAdvanceDocument({seller,order,serviceId,slot,quote:saved,hours:fares.prepayments.holdHours||24});const access=await createAdvanceAccess();doc.accessDigest=access.digest;statements.push(...advanceStatements(env.DB,id,doc,now()));paymentUrl='/api/advance/view?id='+id+'&token='+access.token;}
-     receipts.push({id,time:slot.start_at,address:order.address,summary:detail,...(paymentUrl?{paymentUrl}:{} )});
+     receipts.push({id,time:slot.start_at,address:order.address,summary:detail,friendGiftPending:!(payment?.amount>0),...(paymentUrl?{paymentUrl}:{} )});
    }
    const result={id:receipts[0].id,receipts,status:'pending',summary:receipts.map(v=>v.summary).join(' / ')};
    statements.push(env.DB.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) VALUES(?,'verify',?,?)").bind(result.id,serviceCard(site,serviceId).title,0));
@@ -469,9 +469,16 @@ async function api(req,env,ctx,url){
        const q=await env.DB.prepare('SELECT snapshot FROM booking_quotes WHERE booking_id=?').bind(id).first();
        if(q&&JSON.parse(q.snapshot).prepayment?.amount>0)return fail('Для этой заявки сначала выставьте авансовый счёт и проверьте оплату.',409);
      }
-     try{const r=await env.DB.prepare("UPDATE bookings SET status=? WHERE id=? AND status='pending' AND NOT EXISTS(SELECT 1 FROM booking_details WHERE booking_id=? AND final_status IS NOT NULL)").bind(status,id,id).run();
-       return r.meta.changes?reply({ok:true}):fail('Статус уже изменён.',409);
-     }catch{return fail('Этот интервал уже занят.',409);}
+     try{
+       const changed=status==='confirmed'
+        ?await confirmBookingWithBonus(env.DB,id)
+        :(await env.DB.prepare("UPDATE bookings SET status='declined' WHERE id=? AND status='pending' AND NOT EXISTS(SELECT 1 FROM booking_details WHERE booking_id=? AND final_status IS NOT NULL)").bind(id,id).run()).meta.changes===1;
+       return changed?reply({ok:true}):fail('Статус уже изменён.',409);
+     }catch(error){
+       if(String(error?.message||error).includes('slot unavailable'))return fail('Этот интервал уже занят.',409);
+       console.error('Pakkasukko booking status transaction rolled back');
+       return fail('Статус не сохранён. Обновите заявку и попробуйте ещё раз.',503);
+     }
    }
    if(!['completed','cancelled'].includes(status))return fail('Недопустимый статус.');
    const r=await env.DB.prepare("INSERT INTO booking_details(booking_id,final_status) SELECT id,? FROM bookings WHERE id=? AND (status='confirmed' OR (status='pending' AND ?='cancelled')) ON CONFLICT(booking_id) DO UPDATE SET final_status=excluded.final_status WHERE booking_details.final_status IS NULL").bind(status,id,status).run();

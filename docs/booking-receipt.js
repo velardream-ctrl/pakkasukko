@@ -11,6 +11,7 @@ export function showBookingReceipt(result,service,city){
  const decoration=node('div','✦　❄　✧　❄　✦',dialog,'receipt-stars');decoration.setAttribute('aria-hidden','true');
  const title=node('h2','🎄 Заявка принята!',dialog,'receipt-title');title.id='booking-receipt-title';
  const intro=node('p',requestReceipt,dialog,'receipt-intro');
+ const pendingGift='Подарок друзьям: одноразовый промокод на 5 € появится после подтверждения визита Дедом Морозом.';
  const body=node('div',null,dialog,'receipt-layout');
  const portrait=node('div',null,body,'receipt-portrait');portrait.setAttribute('aria-hidden','true');
  const photo=node('img',null,portrait);photo.src='./assets/pakkasukko-ded-moroz.webp';photo.alt='';photo.decoding='async';
@@ -34,6 +35,7 @@ export function showBookingReceipt(result,service,city){
   if(city||visit.address)row(list,'⌂','Адрес',[city,visit.address].filter(Boolean).join(', '));
   row(list,'✓','Статус',visit.paymentUrl?'Ожидает предоплату':'Ожидает согласования','receipt-status');
   if(visit.summary)node('p',visit.summary,card,'receipt-summary');
+  if(visit.friendGiftPending===true)node('p',pendingGift,card,'receipt-gift-pending');
   if(visit.paymentUrl){const a=node('a','Открыть счёт предоплаты',card,'receipt-payment');a.href=visit.paymentUrl;}
  }
  const info=node('p',payments.length?'Выбранное время временно зарезервировано. Для окончательного подтверждения оплатите предоплату по указанному счёту.':'Выбранное время зарезервировано. Дед Мороз свяжется с вами для уточнения деталей праздника. Это ещё не окончательное подтверждение.',dialog,'receipt-info');
@@ -43,6 +45,6 @@ export function showBookingReceipt(result,service,city){
  dialog.addEventListener('close',cleanup,{once:true});
  document.body.append(dialog);
  if(typeof dialog.showModal==='function'){dialog.showModal();close.focus({preventScroll:true});}
- else{dialog.remove();alert(requestReceipt+' '+(payments.length?'Откройте счёт по ссылке под формой.':'Ожидайте согласования.')+' '+visits.map(v=>v.time.replace('T',' ')+' — '+v.address).join('; '));}
+ else{dialog.remove();alert(requestReceipt+' '+(payments.length?'Откройте счёт по ссылке под формой.':'Ожидайте согласования.')+' '+visits.map(v=>v.time.replace('T',' ')+' — '+v.address).join('; ')+(visits.some(v=>v.friendGiftPending===true)?' '+pendingGift:''));}
  return dialog;
 }
