@@ -6,7 +6,7 @@ import {deliveryConfig,deliveryLink} from './video-service.js';
 import {mountFares} from './fare-form.js?v=75';
 import {holidayInfo,bookingPaymentMode,defaultFare} from './fares.js?v=75';
 import {fitTagline} from './tagline.js';
-import {applyGiftWorkshop,pageText,initial,bindPage,renderPage,deviceFor} from './site.js?v=77';
+import {applyGiftWorkshop,pageText,initial,bindPage,renderPage,deviceFor} from './site.js?v=78-city-display';
 import {showBookingReceipt} from './booking-receipt.js?v=4';
 import {mountSpatialPhoto} from './spatial-gallery.js?v=8';
 const $=(s)=>document.querySelector(s);
@@ -40,7 +40,7 @@ async function activate(){
     boundFields.push({group:'booking',key:'booking:fare-explanation',node:fare.note,original:fare.note.textContent});
     boundFields.push({group:'booking',key:'booking:performer-prompt',node:fare.castTitle,original:fare.castTitle.textContent});
     let ownerPreview=false;
-    const redraw=()=>renderPage(document,model,boundFields,currentDevice(),ownerPreview,config.fares);
+    const redraw=()=>renderPage(document,model,boundFields,currentDevice(),ownerPreview,config.fares,config.publicCities);
     redraw();
     const spatialPhoto=mountSpatialPhoto({model,currentDevice});
     const visitOption=[...$('#service').options].find(o=>deliveryConfig(model,o.value)?.mode==='visit');
@@ -48,8 +48,8 @@ async function activate(){
     addEventListener('resize',()=>{redraw();document.dispatchEvent(new Event('pakkasukko:layout'));});
     // Ordinary visitors receive no editing UI. Authentication is validated by the Worker.
     try{
-      const {startInlineEditor}=await import('./inline-editor.js?v=76');
-      await startInlineEditor({model,fields:boundFields,currentDevice,fares:config.fares,spatialPhoto,onAdmin:()=>{ownerPreview=true;}});
+      const {startInlineEditor}=await import('./inline-editor.js?v=77-city-display');
+      await startInlineEditor({model,fields:boundFields,currentDevice,fares:config.fares,spatialPhoto,onAdmin:()=>{ownerPreview=true;},publicCities:config.publicCities});
     }catch(err){console.warn('Inline editor unavailable',err?.message);}
     // Open availability is public and needs no login, cookies or Turnstile.
     // Sending personal information is a separate owner-controlled feature.

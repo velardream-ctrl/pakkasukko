@@ -4,7 +4,7 @@ import {fitTagline,taglineSlider} from './tagline.js';
 import {applySnow} from './snow.js';
 import {snowPanel} from './snow-panel.js';
 import {spatialSettings,BUILTIN_SPATIAL,patchSpatialSettings} from './spatial-gallery.js?v=8';
-import {sectionOrder,moveSection,initial,mediaURL,baseCrop,baseSectionCrop,sectionCrop,cropPhoto,applySectionCrop,renderPage,setField,applyHeroShade,heroShadePercent,applyRoutesShade,routesShadePercent,heroImageId,setHeroDeviceImage} from './site.js?v=77';
+import {sectionOrder,moveSection,initial,mediaURL,baseCrop,baseSectionCrop,sectionCrop,cropPhoto,applySectionCrop,renderPage,setField,applyHeroShade,heroShadePercent,applyRoutesShade,routesShadePercent,heroImageId,setHeroDeviceImage} from './site.js?v=78-city-display';
 
 // RUN-009: In-page controls are loaded only after the protected /api/admin/editor request succeeds.
 export function editableFields(fields,element){
@@ -55,7 +55,7 @@ function pictureId(el){
   return sectionOf(el);
 }
 function cropBounds(n){return Math.max(-100,Math.min(100,Math.round(n)));}
-export async function startInlineEditor({model,fields,currentDevice,onAdmin,fares,spatialPhoto}){
+export async function startInlineEditor({model,fields,currentDevice,onAdmin,fares,publicCities,spatialPhoto}){
   let result;
   try{
     const r=await fetch('/api/admin/editor',{cache:'no-store',credentials:'same-origin'});
@@ -97,7 +97,7 @@ export async function startInlineEditor({model,fields,currentDevice,onAdmin,fare
   baseline=structuredClone(result.model||{});
   replaceModel(baseline);
   onAdmin?.();
-  renderPage(document,model,fields,currentDevice(),true,fares);
+  renderPage(document,model,fields,currentDevice(),true,fares,publicCities);
   spatialPhoto?.updateModel(true);
   function info(message,isError=false){
     status.textContent=message;status.classList.toggle('pk-error',isError);
@@ -108,7 +108,7 @@ export async function startInlineEditor({model,fields,currentDevice,onAdmin,fare
     for(const item of pinItems)item.button.remove();
     pinItems=[];
     pins.replaceChildren();
-    renderPage(document,model,fields,currentDevice(),true,fares);
+    renderPage(document,model,fields,currentDevice(),true,fares,publicCities);
     spatialPhoto?.updateModel(true);
     refreshPins();
     positionDrag();

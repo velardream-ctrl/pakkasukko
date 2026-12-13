@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {routeCities,renderRouteCities} from '../docs/route-cities.js';
+import {routeCities,renderRouteCities,displayRouteCities} from '../docs/route-cities.js';
 import {defaultFare} from '../docs/fares.js';
 import {readFileSync} from 'node:fs';
 test('RUN-045: city list follows saved tariff additions and removals',()=>{
@@ -18,11 +18,21 @@ test('RUN-045: rendered badges are updated without changing old editor text keys
  renderRouteCities(doc,{km:{Kitee:0,Savonlinna:100}});renderRouteCities(doc,{km:{Kitee:0,Savonlinna:100}});
  assert.deepEqual(box.querySelectorAll('[data-route-city]').map(n=>n.textContent),['KITEE','SAVONLINNA']);assert.equal(box.children[0],original);
 });
-test('RUN-045: both booking and geography share saved fares, including editor previews',()=>{
+test('RUN-045: booking keeps all tariff cities while geography and editor use public selection',()=>{
  const read=f=>readFileSync(new URL('../docs/'+f,import.meta.url),'utf8');
  assert.match(read('fare-form.js'),/routeCities\(\{km:cities\}\)/);
- assert.match(read('app.js'),/ownerPreview,config.fares/);
- assert.match(read('site.js'),/renderRouteCities\(doc,fares\)/);
- assert.match(read('editor.js'),/true,publishedFares/);
- assert.match(read('inline-editor.js'),/true,fares/);
+ assert.match(read('app.js'),/ownerPreview,config.fares,config.publicCities/);
+ assert.match(read('site.js'),/renderRouteCities\(doc,fares,publicCities\)/);
+ assert.match(read('editor.js'),/true,publishedFares,publishedCities/);
+ assert.match(read('inline-editor.js'),/true,fares,publicCities/);
+});
+
+test('public selection can hide and restore Turku without changing booking or price',()=>{
+ const fares={km:{Kitee:0,Turku:540,Joensuu:67}};
+ assert.deepEqual(displayRouteCities(fares,null),['Kitee','Turku','Joensuu']);
+ assert.deepEqual(displayRouteCities(fares,['Kitee','Joensuu']),['Kitee','Joensuu']);
+ assert.deepEqual(displayRouteCities(fares,[]),[]);
+ assert.deepEqual(displayRouteCities(fares,['Turku','Removed city']),['Turku']);
+ assert.deepEqual(routeCities(fares),['Kitee','Turku','Joensuu']);
+ assert.equal(fares.km.Turku,540);
 });
