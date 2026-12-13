@@ -4,6 +4,7 @@ import {appendCustomerNotes} from './customer-notes-admin.js?v=1-wish-approval';
 import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,appendBookingEmailStatus} from './admin-shell.js?v=7';
 import {mountMailbox} from './mailbox-admin.js?v=2';
 import {giftKinds} from './gift-codes.js';
+import {appendBookingReferral,focusReferralBooking,referralCardId} from './booking-referral.js?v=1';
 import {headingControls,introHeading} from './text-presentation.js';
 import {initial} from './site.js?v=70';
 import {sellerForm,invoiceControls} from './billing-panel.js?v=price-trip-1';
@@ -451,6 +452,7 @@ function render(){
  if(period==='month')end.setUTCMonth(end.getUTCMonth()+1);else end.setUTCDate(end.getUTCDate()+(period==='week'?7:1));
  const slots=state.slots.filter(s=>s.start_at<end.toISOString().slice(0,16)&&s.end_at>start.toISOString().slice(0,16));
  const s=$('slotList'),b=$('bookingList');s.replaceChildren();b.replaceChildren();
+ const bookingsById=new Map(state.bookings.map(booking=>[booking.id,booking]));
  if(!slots.length)textBlock(s,'p','Интервалы пока не добавлены.','muted');
  for(const slot of slots){
   const item=el('article',undefined,'record');textBlock(item,'h3',format(slot.start_at)+' — '+format(slot.end_at));
@@ -462,7 +464,7 @@ function render(){
   s.append(item);
  }
  for(const v of state.bookings){
-  const item=el('article',undefined,'record');item.dataset.bookingGroup=bookingGroup(v);textBlock(item,'h3',format(v.start_at)+' — '+format(v.end_at));
+  const item=el('article',undefined,'record');item.id=referralCardId(v.id);item.dataset.bookingGroup=bookingGroup(v);textBlock(item,'h3',format(v.start_at)+' — '+format(v.end_at));
   const badges=el('div',undefined,'booking-header-status');
   textBlock(badges,'span',v.final_status?({completed:'Выполнено',cancelled:'Отменено'}[v.final_status]||v.final_status):v.deposit_status==='requested'?'Резерв · ожидает предоплату':v.deposit_status==='paid'?'Предоплата получена':({pending:'Ожидает',confirmed:'Подтверждено',declined:'Отклонено'}[v.status]||v.status),'pill '+v.status);
   appendBookingEmailStatus(badges,v.portal_email_verified?'confirmed':v.receipt_stage);
@@ -490,6 +492,12 @@ function render(){
    }
   }
   if(v.quote_summary)textBlock(item,'p','Зафиксировано при отправке · '+v.quote_summary);
+  const referralBooking=bookingsById.get(v.referral_booking_id);
+  appendBookingReferral(item,v,referralBooking?()=>{
+   location.hash='#orders/'+bookingGroup(referralBooking);
+   navigation.showCurrent();
+   return focusReferralBooking(document,referralBooking.id);
+  }:null);
   if(v.bonus_code||(v.status==='confirmed'&&(!v.final_status||v.final_status==='completed')&&v.email)){
    const bonusBox=el('details',undefined,'booking-bonus');
    bonusBox.append(el('summary',v.bonus_code?'Подарочный бонус 5 € выдан':'Подарочный бонус 5 €'));
