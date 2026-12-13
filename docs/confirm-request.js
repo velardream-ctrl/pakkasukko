@@ -4,8 +4,8 @@ const status = document.querySelector('[role=status]');
 function readLink() {
   token = location.hash.slice(1);
   history.replaceState(null, '', location.pathname);
-  button.disabled = !token;
-  status.textContent = token ? '' : 'Откройте ссылку из письма.';
+  button.disabled = !token || token === 'preview';
+  status.textContent = token === 'preview' ? 'Это проверочная копия для владельца.' : token ? '' : 'Откройте ссылку из письма.';
 }
 readLink();
 window.addEventListener('hashchange', readLink);

@@ -561,7 +561,7 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
    const body = JSON.parse(options.body);
    if (delivered.has(key)) assert.deepEqual(delivered.get(key),body);
    delivered.set(key,body);
-   if (key.includes('verify') && loseResponse) { loseResponse=false; throw Error('Simulated lost response'); }
+   if (key.includes('client/verify') && loseResponse) { loseResponse=false; throw Error('Simulated lost response'); }
    return Response.json({id:'test'});
   };
   sqlite.exec("CREATE TRIGGER fail_save BEFORE INSERT ON booking_receipt_mail BEGIN SELECT RAISE(ABORT,'test rollback'); END");
@@ -573,12 +573,20 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
   assert.equal(submitted.status,201);
   const {id} = await submitted.json();
   assert.equal((await send('bookings',payload)).status,201);
-  assert.equal(delivered.size,2);
+  assert.equal(delivered.size,1,'only the existing owner notification is automatic');
   const dashboard = async () => (await (await request('admin/dashboard')).json()).bookings[0];
+  const release = (stage,recipient) => request('admin/bookings/send-receipt',{id,stage,recipient});
+  assert.equal((await dashboard()).receipt_mail,'pending');
+  assert.equal((await release('verify','owner')).status,200);
+  const preview = delivered.get('booking-receipt/owner/verify/'+id);
+  assert.deepEqual(preview.to,[env.OWNER_EMAIL]);
+  assert.match(preview.text,/confirm-request.html#preview/);
+  assert.equal((await send('confirm-request',{token:'preview'})).status,400);
+  assert.equal((await release('verify','client')).status,502);
   assert.equal((await dashboard()).receipt_mail,'failed');
-  await request('admin/bookings/retry-receipt',{id,stage:'verify'});
+  assert.equal((await release('verify','client')).status,200);
   assert.equal((await dashboard()).receipt_mail,'accepted');
-  const first = delivered.get('booking-receipt/verify/'+id);
+  const first = delivered.get('booking-receipt/client/verify/'+id);
   assert.deepEqual(first.to,[payload.email]);
   assert.ok(first.html.includes('Дед Мороз у порога'));
   for (const privateValue of [payload.phone,payload.address,payload.name]) assert.ok(!first.text.includes(privateValue));
@@ -586,7 +594,7 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
   assert.equal((await send('confirm-request',{token:token+'a'})).status,400);
   const get = await request('confirm-request');
   assert.ok(get.status>=400);
-  assert.equal(delivered.size,2);
+  assert.equal(delivered.size,3);
   const realNow = Date.now;
   try {
    Date.now = () => Number(token.split('.')[1])+1;
@@ -595,7 +603,11 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
   await Promise.all([send('confirm-request',{token}),send('confirm-request',{token})]);
   assert.equal((await send('confirm-request',{token})).status,200);
   assert.equal(delivered.size,3);
-  assert.equal(delivered.get('booking-receipt/confirmed/'+id).subject,'Заявка подтверждена вами и в работе');
+  assert.equal((await release('confirmed','owner')).status,200);
+  assert.equal((await release('confirmed','client')).status,200);
+  assert.equal((await release('confirmed','client')).status,200);
+  assert.equal(delivered.size,5);
+  assert.equal(delivered.get('booking-receipt/client/confirmed/'+id).subject,'Заявка подтверждена вами и в работе');
   assert.equal((await dashboard()).receipt_stage,'confirmed');
   assert.equal((await dashboard()).status,'pending');
  } finally { globalThis.fetch=original; }

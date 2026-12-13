@@ -212,5 +212,7 @@ CREATE TABLE IF NOT EXISTS booking_receipt_mail (
   expires INTEGER NOT NULL,
   state TEXT NOT NULL DEFAULT 'pending',
   first_attempt INTEGER,
+  preview_state TEXT NOT NULL DEFAULT 'pending',
+  preview_first_attempt INTEGER,
   PRIMARY KEY(booking_id,stage)
 );
