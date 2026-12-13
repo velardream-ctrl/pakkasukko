@@ -124,9 +124,15 @@ test('RUN-036: cancelled orders can be removed without affecting a new reservati
  assert.equal((await set('two','confirmed')).status,200);
  sqlite.prepare("INSERT INTO booking_quotes VALUES(?,?,?)").run('one','{}','test');
  assert.equal((await del('one')).status,200);
+ assert.equal((await request('admin/bookings/restore',{id:'one'})).status,409);
+ assert.equal((await request('admin/bookings/untrash',{id:'one'})).status,200);
+ assert.equal((await request('admin/bookings/purge',{id:'one'})).status,404);
+ assert.equal((await request('admin/bookings/restore',{id:'one'})).status,409,'time belongs to another order');
+ assert.equal((await del('one')).status,200);
+ assert.equal((await request('admin/bookings/purge',{id:'one'})).status,200);
  assert.equal(sqlite.prepare('SELECT booking_id FROM slots WHERE id=?').get(a).booking_id,'two');
  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM booking_quotes WHERE booking_id='one'").get().n,0);
- assert.equal((await del('one')).status,404);
+ assert.equal((await del('one')).status,409);
  assert.equal((await set('financial','confirmed')).status,200);
  sqlite.prepare('INSERT INTO invoices(booking_id,document) VALUES(?,?)').run('financial','{}');
  assert.equal((await set('financial','cancelled')).status,200);
@@ -149,7 +155,30 @@ test('admin live revisions are private and record a quoted, email-confirmed orde
  assert.equal((await request('admin/bookings/status',{id:'archive-test',status:'cancelled'})).status,200);
  const removed=await request('admin/bookings/delete',{id:'archive-test'});
  assert.equal(removed.status,200,await removed.text());
+ assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM booking_receipt_mail WHERE booking_id='archive-test'").get().n,2);
+ assert.equal((await request('admin/bookings/purge',{id:'archive-test'})).status,200);
  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM booking_receipt_mail WHERE booking_id='archive-test'").get().n,0);
  assert.equal(sqlite.prepare("SELECT status FROM slots WHERE id=?").get(slot).status,'open');
  assert.ok((await read()).orders>created.orders);
+});
+
+test('undo accidental completion or cancellation without issuing receipts, and hold the original slot',async()=>{
+ const {request,sqlite,login}=fixture();
+ await login();
+ const slot=(await (await request('admin/slots',{startAt:'2099-12-28T15:00',minutes:30,status:'open'})).json()).id;
+ sqlite.prepare("INSERT INTO bookings(id,slot_id,service,name,phone,city,address,status,created_at) VALUES('undo',?,'gift','test','test','test','test','pending','test')").run(slot);
+ const set=status=>request('admin/bookings/status',{id:'undo',status});
+ const restore=()=>request('admin/bookings/restore',{id:'undo'});
+ assert.equal((await set('confirmed')).status,200);
+ assert.equal((await set('completed')).status,200);
+ assert.equal((await request('admin/bookings/delete',{id:'undo'})).status,409);
+ const completed=await restore();assert.equal(completed.status,200,await completed.text());
+ assert.equal(sqlite.prepare("SELECT final_status FROM booking_details WHERE booking_id='undo'").get().final_status,null);
+ assert.equal(sqlite.prepare("SELECT booking_id FROM slots WHERE id=?").get(slot).booking_id,'undo');
+ assert.equal((await restore()).status,409);
+ assert.equal((await set('cancelled')).status,200);
+ assert.equal(sqlite.prepare("SELECT status FROM slots WHERE id=?").get(slot).status,'open');
+ assert.equal((await restore()).status,200);
+ assert.equal(sqlite.prepare("SELECT status FROM slots WHERE id=?").get(slot).status,'reserved');
+ assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM cash_receipts").get().n,0);
 });

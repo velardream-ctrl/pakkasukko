@@ -22,9 +22,9 @@ function fixture(){
    all:()=>({results:q.all(...args)}),run:()=>({meta:q.run(...args)})};
  }
  const db={prepare:stmt,batch(entries){sql.exec('BEGIN');try{const results=entries.map(e=>e.run());sql.exec('COMMIT');return results;}catch(error){sql.exec('ROLLBACK');throw error;}}};
- const seed=({email=exampleEmail,minute,completed=true,price=12984})=>{
-  const slot=crypto.randomUUID(),id=crypto.randomUUID(),time='2025-12-30T18:'+minute;
-  sql.prepare("INSERT INTO slots(id,start_at,end_at,created_at,status) VALUES(?,?,?,?,'open')").run(slot,time,'2025-12-30T18:'+String(Number(minute)+8).padStart(2,'0'),time);
+ const seed=({email=exampleEmail,minute,completed=true,price=12984,day='2025-12-30'})=>{
+  const slot=crypto.randomUUID(),id=crypto.randomUUID(),time=day+'T18:'+minute;
+  sql.prepare("INSERT INTO slots(id,start_at,end_at,created_at,status) VALUES(?,?,?,?,'open')").run(slot,time,day+'T18:'+String(Number(minute)+8).padStart(2,'0'),time);
   sql.prepare('INSERT INTO bookings(id,slot_id,service,name,phone,email,city,address,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
    .run(id,slot,'home','Тест','0000000000',email,'Kitee','Testikatu 1','confirmed',time);
   if(completed)sql.prepare("INSERT INTO booking_details(booking_id,final_status) VALUES(?,'completed')").run(id);
@@ -108,4 +108,23 @@ test('cash admin offers preview fields with no submission before owner confirmat
  panel.querySelector('form').dispatchEvent(new Event('submit',{cancelable:true}));
  assert.ok(calls.every(call=>!call[1]));
  dom.window.close();
+});
+
+test('a visit marked completed but dated in the future has a specific blocker and issues no receipt',async()=>{
+ const {seed,req,env,sql}=fixture();
+ const future=seed({minute:'00',day:'2099-12-30'}),past=seed({minute:'10',completed:false});
+ const admin=cookie(await req('admin/login',{password:env.ADMIN_PASSWORD}));
+ const endpoint='admin/bookings/cash-receipt';
+ const draft=await req(endpoint+'?id='+future,undefined,admin);
+ assert.equal(draft.status,200);
+ const data=await draft.json();
+ assert.match(data.blocker,/визит запланирован на 30\.12\.2099/i);
+ assert.match(data.blocker,/нельзя оформить заранее/);
+ assert.equal(data.receipt,null);
+ const blocked=await req(endpoint,{id:future,acknowledgedCash:true,expected_cash_cents:12984,paidOn:'2099-12-30'},admin);
+ assert.equal(blocked.status,409);
+ assert.equal((await blocked.json()).error,data.blocker);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM cash_receipts').get().n,0);
+ const oldDraft=await req(endpoint+'?id='+past,undefined,admin);
+ assert.equal((await oldDraft.json()).blocker,'После визита отметьте заказ «Выполнено».');
 });

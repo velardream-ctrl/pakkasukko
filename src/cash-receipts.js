@@ -57,7 +57,8 @@ export async function ownerCashReceipt(req,env,url,{parse,reply,fail}){
   {address:[row.address,row.city].filter(Boolean).join(', '),serviceFi:visit.fi,serviceRu:visit.ru,paidOn:draftDay};
  let blocker='';
  if(!active&&row.invoice)blocker='Для этого заказа уже выписан счёт. Эта квитанция предназначена для оплаты без счёта.';
- else if(!active&&(row.status!=='confirmed'||row.final_status!=='completed'||serviceDay>draftDay))blocker='После визита отметьте заказ «Выполнено».';
+ else if(!active&&serviceDay>draftDay)blocker='Визит запланирован на '+serviceDay.split('-').reverse().join('.')+'. Квитанцию нельзя оформить заранее, даже если заказ уже отмечен «Выполнено». Выпустите её после визита и получения наличных.';
+ else if(!active&&(row.status!=='confirmed'||row.final_status!=='completed'))blocker='После визита отметьте заказ «Выполнено».';
  else if(!active&&!p)blocker='Заполните имя продавца, адрес, Y-tunnus и данные ALV в настройках счетов.';
  else if(!active&&!approved?.due_cents)blocker='Нет положительной суммы к оплате. Проверьте сумму заказа и предоплату.';
  else if(!active&&approved.trip_may_change)blocker='Сначала зафиксируйте выезд и итоговую стоимость дороги.';

@@ -32,7 +32,7 @@ test('overview cards open distinct order filters, preserving order controls and 
  const nav=mountAdminNavigation(d,dom.window);
  assert.equal(d.getElementById('metric-pending').closest('a').getAttribute('href'),'#orders/pending');
  assert.equal(d.getElementById('metric-confirmed').closest('a').getAttribute('href'),'#orders/confirmed');
- const rows=[{id:'p',status:'pending'},{id:'c',status:'confirmed'},{id:'a',status:'confirmed',final_status:'completed'},{id:'d',status:'declined'}];
+ const rows=[{id:'p',status:'pending'},{id:'c',status:'confirmed'},{id:'a',status:'confirmed',final_status:'completed'},{id:'d',status:'declined'},{id:'t',status:'declined',trashed_at:'2026-12-13'}];
  for(const row of rows){const card=d.createElement('article');card.id=row.id;card.dataset.bookingGroup=bookingGroup(row);const input=d.createElement('input');card.append(input);d.getElementById('bookingList').append(card);}
  const visible=()=>[...d.querySelectorAll('#bookingList article')].filter(a=>!a.hidden).map(a=>a.id);
  const go=hash=>{dom.window.history.replaceState(null,'',hash);nav.showCurrent();};
@@ -40,7 +40,9 @@ test('overview cards open distinct order filters, preserving order controls and 
  go('#orders/pending');assert.deepEqual(visible(),['p']);assert.equal(d.getElementById('adminPageTitle').textContent,'Ожидают согласования');
  assert.equal(d.getElementById('videoOrdersPanel').hidden,true);
  go('#orders/confirmed');assert.deepEqual(visible(),['c']);assert.equal(d.getElementById('adminPageTitle').textContent,'Подтверждённые заказы');
- go('#orders/history');assert.deepEqual(visible(),['a','d']);
+ go('#orders/completed');assert.deepEqual(visible(),['a']);
+ go('#orders/history');assert.deepEqual(visible(),['d']);
+ go('#orders/trash');assert.deepEqual(visible(),['t']);
  go('#orders');assert.deepEqual(visible(),['p','c','a','d']);assert.equal(d.getElementById('videoOrdersPanel').hidden,false);assert.equal(d.querySelector('#p input').value,'draft');
  d.getElementById('p').remove();go('#orders/pending');assert.equal(d.getElementById('bookingEmpty').hidden,false);assert.match(d.getElementById('bookingEmpty').textContent,/Нет заявок/);
  dom.window.close();
