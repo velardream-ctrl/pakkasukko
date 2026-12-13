@@ -2,6 +2,26 @@ const types={wish:'Клиент · пожелание',update:'Дед Мороз
 const template='Я позвоню перед приездом. Если вы приготовили подарки, держите их отдельно от детей и передайте мне после звонка. Если в программе будем зажигать ёлочку, заранее проверьте гирлянду. Если нужен реквизит, договоримся о нём отдельно.';
 const time=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Helsinki',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 
+const livePanels=new WeakMap();
+function watchCommunication(doc,poll){
+ let watcher=livePanels.get(doc);
+ if(!watcher){
+  const callbacks=new Set();
+  const run=()=>{if(!doc.hidden)for(const callback of callbacks)callback();};
+  const interval=doc.defaultView.setInterval(run,4000);
+  doc.addEventListener('visibilitychange',run);
+  watcher={callbacks,stop:()=>{
+   doc.defaultView.clearInterval(interval);doc.removeEventListener('visibilitychange',run);livePanels.delete(doc);
+  }};
+  livePanels.set(doc,watcher);
+ }
+ watcher.callbacks.add(poll);
+ return ()=>{
+  watcher.callbacks.delete(poll);
+  if(!watcher.callbacks.size)watcher.stop();
+ };
+}
+
 export function appendCustomerNotes(card,booking,request){
  const doc=card.ownerDocument;
  const make=(tag,text,cls)=>{const node=doc.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
@@ -52,11 +72,14 @@ export function appendCustomerNotes(card,booking,request){
   };
   panel.append(invite,delivery);
  }
- let editing=false,reviewing=false;
+ let editing=false,reviewing=false,reading=false,loaded=false;
+ let activityKey='',captionKey='',notesKey='',proposalsKey='',stopWatching=null,mutation=0;
  panel.append(proposalsFeed,feed,load,form);
  card.append(panel);
- function renderNotes(notes,proposals=[],activity){
-  if(activity){
+ function renderNotes(notes,proposals=[],activity,background=false){
+  const newActivity=JSON.stringify(activity||null);
+  if(activity&&newActivity!==activityKey){
+   activityKey=newActivity;
    activityLine.hidden=false;
    const stamp=value=>value&&!Number.isNaN(+new Date(value))?time.format(new Date(value)):'нет отметки';
    const detail=(label,value)=>{
@@ -67,10 +90,17 @@ export function appendCustomerNotes(card,booking,request){
    activityLine.replaceChildren(detail('Последний вход:',activity.signed_in_at),
     detail('Открытие этой заявки:',activity.opened_at),make('small','Время Финляндии'));
   }
-  feed.replaceChildren();
+  const counts=[notes.filter(x=>x.author==='client').length,proposals.filter(x=>x.status==='pending').length];
+  if(captionKey!==String(counts)){captionKey=String(counts);updateCaption(...counts);}
+  const editingFocus=doc.activeElement;
+  const proposalVersion=JSON.stringify([proposals,notes.filter(note=>note.author==='client')]);
+  if(proposalsKey!==proposalVersion&&(!background||!proposalsFeed.contains(editingFocus))){
+   proposalsKey=proposalVersion;renderProposals(notes,proposals);
+  }
   form.hidden=false;
-  updateCaption(notes.filter(x=>x.author==='client').length,proposals.filter(x=>x.status==='pending').length);
-  renderProposals(notes,proposals);
+  const noteVersion=JSON.stringify(notes);
+  if(notesKey===noteVersion||(background&&(editing||feed.contains(editingFocus))))return;
+  notesKey=noteVersion;feed.replaceChildren();
   if(!notes.length){feed.append(make('p','Пока нет сообщений по этой заявке.'));return;}
   for(const entry of notes){
    const item=make('article',undefined,'customer-note '+(entry.author==='client'?'customer-note-client':'customer-note-owner'));
@@ -114,7 +144,7 @@ export function appendCustomerNotes(card,booking,request){
     async function decide(decision){
      if(editing||reviewing||load.disabled||publish.disabled)return;
      if(correcting&&!doc.defaultView.confirm('Исправить отказ и согласовать именно этот текст клиента?'))return;
-     reviewing=true;
+     reviewing=true;mutation++;
      const controls=[...panel.querySelectorAll('button:not(:disabled)')];
      for(const button of controls)button.disabled=true;
      result.textContent='Сохраняем решение…';
@@ -167,7 +197,7 @@ export function appendCustomerNotes(card,booking,request){
    const text=input.value.trim();
    if(!text){result.textContent='Напишите текст дополнения.';return;}
    if(text===entry.body){finish();edit.focus();return;}
-   save.disabled=true;cancel.disabled=true;input.readOnly=true;result.textContent='Сохраняем…';
+   mutation++;save.disabled=true;cancel.disabled=true;input.readOnly=true;result.textContent='Сохраняем…';
    try{
     const response=await request('/api/admin/bookings/customer-notes','PATCH',{id:booking.id,noteId:entry.id,version:entry.version,body:text});
     finish();renderNotes(response.notes,response.wishProposals,response.activity);
@@ -177,20 +207,41 @@ export function appendCustomerNotes(card,booking,request){
   };
   input.focus();
  }
- async function refresh(){
-  if(editing||reviewing)return;
-  load.disabled=true;
-  try{const response=await request('/api/admin/bookings/customer-notes?id='+encodeURIComponent(booking.id));renderNotes(response.notes,response.wishProposals,response.activity);}
-  catch(error){feed.replaceChildren(make('p',error.message,'error'));}
-  finally{load.disabled=false;}
+ function visible(){
+  const outer=panel.parentElement?.closest('details.booking-disclosure');
+  return panel.isConnected&&panel.open&&(!outer||outer.open)&&!panel.closest('[hidden]');
  }
- let opened=false;
- panel.addEventListener('toggle',()=>{if(panel.open&&!opened){opened=true;refresh();}});
- load.onclick=refresh;
+ async function refresh(background=false){
+  if(reading||reviewing||(publish.disabled&&!editing)||(!background&&(editing||load.disabled)))return;
+  if(background&&(!visible()||doc.hidden))return;
+  reading=true;const generation=mutation;
+  if(!background)load.disabled=true;
+  try{
+   const response=await request('/api/admin/bookings/customer-notes?id='+encodeURIComponent(booking.id));
+   if(!visible()||reviewing||(publish.disabled&&!editing)||generation!==mutation)return;
+   renderNotes(response.notes,response.wishProposals,response.activity,background);loaded=true;
+  }catch(error){
+   if(!background&&!loaded)feed.replaceChildren(make('p',error.message,'error'));
+   else if(!background)feedback.textContent=error.message;
+  }finally{reading=false;if(!background)load.disabled=false;}
+ }
+ function tick(){
+  if(!panel.isConnected){stopWatching?.();stopWatching=null;return;}
+  if(visible())refresh(loaded);
+ }
+ function onVisibilityChange(){
+  if(!visible()){if(!panel.open){stopWatching?.();stopWatching=null;}return;}
+  if(!stopWatching)stopWatching=watchCommunication(doc,tick);
+  refresh(loaded);
+ }
+ panel.addEventListener('toggle',onVisibilityChange);
+ const order=card.closest('details.booking-disclosure');
+ order?.addEventListener('toggle',onVisibilityChange);
+ load.onclick=()=>refresh();
  form.onsubmit=async event=>{
   event.preventDefault();const text=body.value.trim();
   if(!text||editing||reviewing)return;
-  publish.disabled=true;feedback.textContent='Сохраняем…';
+  mutation++;publish.disabled=true;feedback.textContent='Сохраняем…';
   try{
    const response=await request('/api/admin/bookings/customer-notes','POST',{id:booking.id,kind:kind.value,body:text});
    body.value='';renderNotes(response.notes,response.wishProposals,response.activity);feedback.textContent='Дополнение доступно клиенту. '+noticeLabel(response.notes.filter(note=>note.author==='owner').slice(-1)[0]?.mail_state);

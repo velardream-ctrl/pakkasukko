@@ -249,6 +249,14 @@ export async function customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send,lim
    ON CONFLICT(booking_id) DO UPDATE SET opened_at=MAX(opened_at,excluded.opened_at)`).bind(row.id,new Date().toISOString()).run();
   return reply({order:row});
  }
+ // The live read does not mark the order as opened, send mail, or modify anything.
+ if(path==='/api/customer/order-communication'&&method==='GET'){
+  const id=url.searchParams.get('id');
+  const booking=validId(id)&&await env.DB.prepare('SELECT s.start_at,b.status,d.final_status'+bookingTables+' WHERE b.id=? AND '+owns).bind(id,current.email).first();
+  if(!booking)return fail('Заявка не найдена.',404);
+  const [notes,wish_proposals]=await Promise.all([orderNotes(env.DB,id),listWishProposals(env.DB,id)]);
+  return reply({...booking,notes,wish_proposals,wish_window:wishWindow(booking.start_at,booking.status,booking.final_status)});
+ }
  if(path==='/api/customer/acknowledge-note'&&method==='POST'){
   const {id,noteId,version}=await parse(req);
   if(!validId(id)||!validId(noteId)||!Number.isSafeInteger(version)||version<0)return fail('Уточнение не найдено.');
