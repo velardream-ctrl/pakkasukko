@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {readFileSync} from 'node:fs';
-import {checkAdminRelease} from '../docs/admin-update.js';
+import {checkAdminRelease,adminReleaseUrl} from '../docs/admin-update.js';
 const parse=html=>new JSDOM(html).window.document;
 const release='a'.repeat(40);
 const page=version=>'<meta name="pakkasukko-release" content="'+version+'">';
@@ -16,6 +16,14 @@ test('update and data refresh remain separate controls and only update reloads',
  const html=readFileSync(new URL('../docs/admin.html',import.meta.url),'utf8');
  const js=readFileSync(new URL('../docs/admin.js',import.meta.url),'utf8');
  assert.match(html,/id="adminRefresh"/);assert.match(html,/id="adminUpdate"/);
- assert.match(js,/if\(!result.changed\)/);assert.match(js,/location\.reload\(\)/);
+ assert.match(js,/if\(!result.changed\)/);assert.match(js,/location\.replace\(adminReleaseUrl/);
  assert.match(js,/if\(e.status===401\|\|!state\)/);
+});
+
+test('release navigation bypasses an old cache entry without leaving the selected section',()=>{
+ const next='a'.repeat(40);
+ const link=new URL(adminReleaseUrl('https://calendar.test/admin?view=short#orders/history',next));
+ assert.equal(link.pathname,'/admin');assert.equal(link.hash,'#orders/history');
+ assert.equal(link.searchParams.get('release'),next);assert.equal(link.searchParams.get('view'),'short');
+ assert.throws(()=>adminReleaseUrl(link.href,'invalid'),/Версия сайта недоступна/);
 });

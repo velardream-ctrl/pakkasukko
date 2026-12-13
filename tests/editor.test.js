@@ -134,3 +134,22 @@ test('RUN-036: cancelled orders can be removed without affecting a new reservati
  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM invoices').get().n,1);
  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM bookings').get().n,2);
 });
+
+test('admin live revisions are private and record a quoted, email-confirmed order and its deletion',async()=>{
+ const {request,sqlite,login}=fixture();
+ assert.equal((await request('admin/live-stamp')).status,401);
+ await login();
+ const read=async()=> (await (await request('admin/live-stamp')).json()).versions;
+ const previous=await read();
+ const slot=(await (await request('admin/slots',{startAt:'2099-12-27T11:00',minutes:30,status:'open'})).json()).id;
+ sqlite.prepare("INSERT INTO bookings(id,slot_id,service,name,phone,city,address,status,created_at,email) VALUES('archive-test',?,'gift','test','test','test','test','pending','test','owner@example.test')").run(slot);
+ sqlite.prepare("INSERT INTO booking_quotes VALUES('archive-test','{}','test')").run();
+ sqlite.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) VALUES('archive-test','verify','gift',0),('archive-test','confirmed','gift',0)").run();
+ const created=await read();assert.ok(created.orders>(previous.orders||0));assert.ok(!('email' in created));
+ assert.equal((await request('admin/bookings/status',{id:'archive-test',status:'cancelled'})).status,200);
+ const removed=await request('admin/bookings/delete',{id:'archive-test'});
+ assert.equal(removed.status,200,await removed.text());
+ assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM booking_receipt_mail WHERE booking_id='archive-test'").get().n,0);
+ assert.equal(sqlite.prepare("SELECT status FROM slots WHERE id=?").get(slot).status,'open');
+ assert.ok((await read()).orders>created.orders);
+});

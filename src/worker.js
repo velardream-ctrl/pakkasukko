@@ -444,6 +444,10 @@ async function api(req,env,ctx,url){
    await setSetting(env,'enabled','true');
    return reply(await bookingState(env));
  }
+ if(path==='/api/admin/live-stamp'&&method==='GET'){
+   const versions=await env.DB.prepare('SELECT category,version FROM admin_live_revisions').all();
+   return reply({versions:Object.fromEntries((versions.results||[]).map(row=>[row.category,row.version])),unreadMessages:await unreadCount(env.DB)});
+ }
  if(path==='/api/admin/dashboard'&&method==='GET'){
    await expireBankHolds(env.DB);
    const [slots,bookings,unreadMessages]=await Promise.all([env.DB.prepare('SELECT * FROM slots ORDER BY start_at LIMIT 1000').all(),env.DB.prepare('SELECT b.*,EXISTS(SELECT 1 FROM portal_verified_bookings pv WHERE pv.booking_id=b.id AND pv.email=lower(trim(b.email))) AS portal_email_verified,(SELECT COUNT(*) FROM portal_order_notes pn WHERE pn.booking_id=b.id AND pn.author=\'client\') AS customer_note_count,(SELECT COUNT(*) FROM portal_wish_proposals wp WHERE wp.booking_id=b.id AND wp.status=\'pending\') AS customer_pending_wish_count,bonus.code AS bonus_code,bonus_gift.expires AS bonus_expires,bonus_gift.state AS bonus_state,bonus_used.booking_id IS NOT NULL AS bonus_used,referral_bonus.code AS referral_code,referral_source.id AS referral_booking_id,referral_source.name AS referral_name,referral_source.city AS referral_city,referral_source.address AS referral_address,COALESCE(referral_original.requested_start,(SELECT old_start FROM booking_moves WHERE booking_id=referral_source.id ORDER BY created_at,id LIMIT 1),referral_slot.start_at) AS referral_requested_start,'+receiptStatusSql()+' AS receipt_mail,'+receiptStatusSql(true)+' AS receipt_preview,mail.stage AS receipt_stage,q.summary AS quote_summary,q.snapshot AS quote_snapshot,t.share,t.participants,i.number AS invoice_number,i.sent_at,p.number AS deposit_number,p.amount AS deposit_amount,p.refunded_amount AS deposit_refunded,p.status AS deposit_status,p.sent_at AS deposit_sent,p.due_date AS deposit_due,p.bank_note AS deposit_note,(SELECT COUNT(*) FROM stripe_checkouts c WHERE c.booking_id=b.id AND c.status=\'paid\') AS stripe_paid,s.start_at,s.end_at,d.price,d.notes,d.final_status,g.guest_count,g.guest_names,g.program_notes FROM bookings b LEFT JOIN booking_bonuses bonus ON bonus.source_booking_id=b.id LEFT JOIN gift_codes bonus_gift ON bonus_gift.code=bonus.code LEFT JOIN gift_redemptions bonus_used ON bonus_used.code=bonus.code LEFT JOIN gift_redemptions referral_used ON referral_used.booking_id=b.id LEFT JOIN booking_bonuses referral_bonus ON referral_bonus.code=referral_used.code LEFT JOIN bookings referral_source ON referral_source.id=referral_bonus.source_booking_id LEFT JOIN slots referral_slot ON referral_slot.id=referral_source.slot_id LEFT JOIN portal_original_times referral_original ON referral_original.booking_id=referral_source.id LEFT JOIN booking_receipt_mail mail ON mail.booking_id=b.id AND mail.stage=(SELECT m.stage FROM booking_receipt_mail m WHERE m.booking_id=b.id ORDER BY m.stage=\'confirmed\' DESC LIMIT 1) JOIN slots s ON s.id=b.slot_id LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN booking_program g ON g.booking_id=b.id LEFT JOIN booking_quotes q ON q.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id LEFT JOIN invoices i ON i.booking_id=b.id LEFT JOIN prepayment_requests p ON p.booking_id=b.id ORDER BY s.start_at,b.created_at LIMIT 1000').all(),unreadCount(env.DB)]);
@@ -499,6 +503,12 @@ async function api(req,env,ctx,url){
    const body=await parse(req),id=clean(body?.id,80);
    if(!id)return fail('Выберите заказ.');
    try{
+     if(await env.DB.prepare(`SELECT 1 WHERE EXISTS(SELECT 1 FROM invoices WHERE booking_id=?)
+      OR EXISTS(SELECT 1 FROM prepayment_requests WHERE booking_id=?) OR EXISTS(SELECT 1 FROM stripe_checkouts WHERE booking_id=?)
+      OR EXISTS(SELECT 1 FROM cash_receipts WHERE booking_id=?) OR EXISTS(SELECT 1 FROM trip_shares WHERE booking_id=?)`).bind(id,id,id,id,id).first())
+      return fail('Удаление запрещено: по заказу сохранены финансовые документы или поездка.',409);
+     if(await env.DB.prepare('SELECT 1 FROM booking_bonuses WHERE source_booking_id=?').bind(id).first())
+      return fail('Заказ связан с подарочным промокодом. Оставьте его в архиве, чтобы сохранить историю рекомендаций.',409);
      const r=await env.DB.prepare('DELETE FROM bookings WHERE id=?').bind(id).run();
      return r.meta.changes?reply({ok:true}):fail('Заказ уже удалён или не найден.',404);
    }catch(e){

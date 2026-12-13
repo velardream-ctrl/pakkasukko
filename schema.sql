@@ -453,3 +453,396 @@ CREATE TABLE IF NOT EXISTS portal_note_mail (
  note_id TEXT PRIMARY KEY REFERENCES portal_order_notes(id) ON DELETE CASCADE,
  version INTEGER NOT NULL, state TEXT NOT NULL CHECK(state IN ('sent','failed','skipped'))
 );
+
+-- Small authenticated revision counters; updates use the same transaction as the source row.
+CREATE TABLE IF NOT EXISTS admin_live_revisions (category TEXT PRIMARY KEY, version INTEGER NOT NULL);
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_bookings_insert AFTER INSERT ON bookings
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_bookings_update AFTER UPDATE ON bookings
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_bookings_delete AFTER DELETE ON bookings
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_details_insert AFTER INSERT ON booking_details
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_details_update AFTER UPDATE ON booking_details
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_details_delete AFTER DELETE ON booking_details
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_quotes_insert AFTER INSERT ON booking_quotes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_quotes_update AFTER UPDATE ON booking_quotes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_quotes_delete AFTER DELETE ON booking_quotes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_program_insert AFTER INSERT ON booking_program
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_program_update AFTER UPDATE ON booking_program
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_program_delete AFTER DELETE ON booking_program
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_slots_insert AFTER INSERT ON slots
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_slots_update AFTER UPDATE ON slots
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_slots_delete AFTER DELETE ON slots
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_receipt_mail_insert AFTER INSERT ON booking_receipt_mail
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_receipt_mail_update AFTER UPDATE ON booking_receipt_mail
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_receipt_mail_delete AFTER DELETE ON booking_receipt_mail
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_portal_verified_bookings_insert AFTER INSERT ON portal_verified_bookings
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_portal_verified_bookings_update AFTER UPDATE ON portal_verified_bookings
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_portal_verified_bookings_delete AFTER DELETE ON portal_verified_bookings
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_trip_shares_insert AFTER INSERT ON trip_shares
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_trip_shares_update AFTER UPDATE ON trip_shares
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_trip_shares_delete AFTER DELETE ON trip_shares
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_bonuses_insert AFTER INSERT ON booking_bonuses
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_bonuses_update AFTER UPDATE ON booking_bonuses
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_bonuses_delete AFTER DELETE ON booking_bonuses
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_gift_redemptions_insert AFTER INSERT ON gift_redemptions
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_gift_redemptions_update AFTER UPDATE ON gift_redemptions
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_gift_redemptions_delete AFTER DELETE ON gift_redemptions
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_gift_codes_insert AFTER INSERT ON gift_codes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_gift_codes_update AFTER UPDATE ON gift_codes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_gift_codes_delete AFTER DELETE ON gift_codes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_cash_receipts_insert AFTER INSERT ON cash_receipts
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_cash_receipts_update AFTER UPDATE ON cash_receipts
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_cash_receipts_delete AFTER DELETE ON cash_receipts
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_prepayment_requests_insert AFTER INSERT ON prepayment_requests
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_prepayment_requests_update AFTER UPDATE ON prepayment_requests
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_prepayment_requests_delete AFTER DELETE ON prepayment_requests
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_stripe_checkouts_insert AFTER INSERT ON stripe_checkouts
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_stripe_checkouts_update AFTER UPDATE ON stripe_checkouts
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_stripe_checkouts_delete AFTER DELETE ON stripe_checkouts
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_invoices_insert AFTER INSERT ON invoices
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_invoices_update AFTER UPDATE ON invoices
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_invoices_delete AFTER DELETE ON invoices
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_video_video_orders_insert AFTER INSERT ON video_orders
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('video',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_video_video_orders_update AFTER UPDATE ON video_orders
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('video',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_video_video_orders_delete AFTER DELETE ON video_orders
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('video',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_invoices_insert AFTER INSERT ON invoices
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_invoices_update AFTER UPDATE ON invoices
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_invoices_delete AFTER DELETE ON invoices
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_prepayment_requests_insert AFTER INSERT ON prepayment_requests
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_prepayment_requests_update AFTER UPDATE ON prepayment_requests
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_prepayment_requests_delete AFTER DELETE ON prepayment_requests
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_cash_receipts_insert AFTER INSERT ON cash_receipts
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_cash_receipts_update AFTER UPDATE ON cash_receipts
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_cash_receipts_delete AFTER DELETE ON cash_receipts
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_mail_messages_insert AFTER INSERT ON messages
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('mail',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_mail_messages_update AFTER UPDATE ON messages
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('mail',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_mail_messages_delete AFTER DELETE ON messages
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('mail',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_mail_mailbox_meta_insert AFTER INSERT ON mailbox_meta
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('mail',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_mail_mailbox_meta_update AFTER UPDATE ON mailbox_meta
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('mail',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_mail_mailbox_meta_delete AFTER DELETE ON mailbox_meta
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('mail',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_price_overrides_insert AFTER INSERT ON booking_price_overrides
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_price_overrides_update AFTER UPDATE ON booking_price_overrides
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_booking_price_overrides_delete AFTER DELETE ON booking_price_overrides
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_trip_group_changes_insert AFTER INSERT ON trip_group_changes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_trip_group_changes_update AFTER UPDATE ON trip_group_changes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_trip_group_changes_delete AFTER DELETE ON trip_group_changes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_trip_group_members_insert AFTER INSERT ON trip_group_members
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_trip_group_members_update AFTER UPDATE ON trip_group_members
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_trip_group_members_delete AFTER DELETE ON trip_group_members
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_portal_wish_proposals_insert AFTER INSERT ON portal_wish_proposals
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_portal_wish_proposals_update AFTER UPDATE ON portal_wish_proposals
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_portal_wish_proposals_delete AFTER DELETE ON portal_wish_proposals
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_portal_order_notes_insert AFTER INSERT ON portal_order_notes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_portal_order_notes_update AFTER UPDATE ON portal_order_notes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_live_orders_portal_order_notes_delete AFTER DELETE ON portal_order_notes
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('orders',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;

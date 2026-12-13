@@ -84,6 +84,17 @@ test('one-use sign-in isolates email identities and owner can correct own notes 
   assert.equal((await req('admin/bookings/customer-notes',{id:a,body:'Время согласуем ближе к дате.',kind:'update'},admin)).status,201);
   assert.equal((await req('admin/bookings/customer-notes',{id:a,body:'Подарки после звонка.',kind:'meeting'},admin)).status,201);
   const order=(await (await req('customer/order?id='+a,undefined,alice)).json()).order;
+  const livePath='customer/order-communication?id=';
+  assert.equal((await req(livePath+a)).status,401);
+  assert.equal((await req(livePath+b,undefined,alice)).status,404);
+  sql.prepare("UPDATE portal_order_opened SET opened_at='2026-01-01T10:00:00Z' WHERE booking_id=?").run(a);
+  const poll=await req(livePath+a,undefined,alice);
+  assert.equal(poll.status,200);
+  const live=await poll.json();
+  assert.equal(live.wish_proposals[0].body,'Можно в 18:30.');
+  assert.equal(live.notes.length,2);
+  assert.equal(Object.hasOwn(live,'address'),false);
+  assert.equal(sql.prepare('SELECT opened_at FROM portal_order_opened WHERE booking_id=?').get(a).opened_at,'2026-01-01T10:00:00Z');
   assert.equal(order.message,'Ребёнок, 8 лет\nПесня про ёлочку.');
   assert.equal(order.requested_start,'2099-12-30T17:00');assert.equal(order.start_at,'2099-12-30T18:00');
   assert.equal(order.cast,'Дед Мороз и Снегурочка');assert.equal(order.duration_minutes,30);
@@ -515,4 +526,39 @@ test('test email design remains available to the owner as a collapsed settings p
  assert.equal(document.querySelector('[data-admin-page="orders"] #mailTestPanel'),null);
  assert.equal(document.querySelectorAll('#mailTestPanel').length,1);
  dom.window.close();
+});
+
+test('owner open communication refreshes on visibility without disturbing either composer',async()=>{
+ const dom=new JSDOM('<details open class="booking-disclosure"><summary>Заявка</summary><article></article></details>',{url:'https://calendar.test/admin',pretendToBeVisual:true});
+ try{
+  const {document,Event}=dom.window;
+  const ticks=[];dom.window.setInterval=(callback,delay)=>{ticks.push({callback,delay});return ticks.length;};
+  dom.window.clearInterval=()=>{};
+  let reads=0,proposals=[],opened=null,notes=[{id:'owner1',author:'owner',kind:'update',body:'Первый текст',created_at:'2026-12-13T16:00:00Z'}];
+  const panel=appendCustomerNotes(document.querySelector('article'),{id:crypto.randomUUID()},async(path,method,payload)=>{
+   assert.equal(payload,undefined);reads++;
+   return {notes,wishProposals:proposals,activity:{opened_at:opened}};
+  });
+  const docEvent=()=>document.dispatchEvent(new Event('visibilitychange'));
+  panel.open=true;panel.dispatchEvent(new Event('toggle'));await Promise.resolve();
+  const compose=panel.querySelector('textarea');compose.value='Несохранённое дополнение';compose.focus();
+  assert.equal(ticks.length,1);assert.equal(ticks[0].delay,4000);
+  proposals=[{id:'wish1',status:'pending',body:'Пожелание клиента',created_at:'2026-12-13T16:00:00Z'}];
+  opened='2026-12-13T19:00:00Z';docEvent();await Promise.resolve();
+  assert.match(panel.querySelector('summary').textContent,/На согласовании: 1/);
+  assert.match(panel.querySelector('.customer-activity-banner').textContent,/21:00/);
+  assert.equal(document.activeElement,compose);assert.equal(compose.value,'Несохранённое дополнение');
+  panel.querySelector('.customer-note-feed button').click();
+  const edit=panel.querySelector('.customer-note-edit textarea');edit.value='Несохранённая правка';
+  notes=[{...notes[0],body:'Изменено в другом окне'}];
+  proposals=[...proposals,{id:'wish2',status:'pending',body:'Второе пожелание',created_at:'2026-12-13T16:00:01Z'}];
+  ticks[0].callback();await Promise.resolve();
+  assert.match(panel.querySelector('summary').textContent,/На согласовании: 2/);
+  assert.equal(document.activeElement,edit);assert.equal(edit.value,'Несохранённая правка');
+  assert.match(panel.querySelector('.customer-note-feed').textContent,/Первый текст/);
+  const before=reads;
+  panel.closest('.booking-disclosure').open=false;
+  ticks[0].callback();await Promise.resolve();
+  assert.equal(reads,before);
+ }finally{dom.window.close();}
 });

@@ -1,3 +1,4 @@
+import {markControlValues} from './admin-live.js?v=1';
 import {appendSubmittedAt} from './admin-shell.js?v=5';
 
 export async function renderVideoOrders(box,request,onLoaded){
@@ -25,7 +26,7 @@ export async function renderVideoOrders(box,request,onLoaded){
   const result=await request('/api/admin/video-orders/update','POST',{id:v.id,deliveryDate:date.value,status:status.value,notes:notes.value});
   if(result.notification==='failed')alert('Заказ поставлен в работу. Письмо не удалось отправить. Сообщите клиенту вручную.');});
   if(['cancelled','declined'].includes(v.status))button('Удалить заказ',async()=>{if(!confirm('Окончательно удалить заказ?'))throw Error('Удаление отменено.');await request('/api/admin/video-orders/delete','POST',{id:v.id});});
-  item.append(message);box.append(item);
+  item.append(message);markControlValues(item);box.append(item);
  }
  onLoaded(orders);
  }catch(e){
