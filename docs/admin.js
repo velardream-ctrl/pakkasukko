@@ -1,5 +1,5 @@
 import {checkAdminRelease} from './admin-update.js?v=1';
-import {appendCustomerNotes} from './customer-notes-admin.js?v=1-note-edit';
+import {appendCustomerNotes} from './customer-notes-admin.js?v=1-wish-approval';
 import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,appendBookingEmailStatus} from './admin-shell.js?v=7';
 import {mountMailbox} from './mailbox-admin.js?v=2';
 import {giftKinds} from './gift-codes.js';

@@ -1,4 +1,5 @@
 import {siteUrl} from './request-email.js';
+import {listWishProposals,reviewWishProposal,submitWishProposal,wishWindow} from './customer-wishes.js';
 
 const linkAge=15*60*1000, inviteAge=48*60*60*1000, sessionAge=7*24*60*60*1000;
 const hex=bytes=>Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
@@ -135,13 +136,16 @@ async function portalOrder(db,email,id){
   WHERE a.source_booking_id=? AND a.expires_unix>unixepoch('now') AND c.state='gifted'
   AND ?='confirmed' AND COALESCE(?,'')<>'cancelled'
   AND NOT EXISTS(SELECT 1 FROM gift_redemptions r WHERE r.code=a.code)`).bind(id,row.status,row.final_status).first();
- return {...row,bonus:bonus||null,notes:await orderNotes(db,id)};
+ return {...row,bonus:bonus||null,notes:await orderNotes(db,id),
+  wish_window:wishWindow(row.start_at,row.status,row.final_status),wish_proposals:await listWishProposals(db,id)};
 }
 async function orderNotes(db,id,ownerView=false){
- const rows=await db.prepare(`SELECT n.id,n.author,n.kind,COALESCE(r.body,n.body) AS body,n.created_at,
- r.edited_at,COALESCE(r.version,0) AS version
+ const rows=await db.prepare(`SELECT n.id,n.author,n.kind,COALESCE(p.body,r.body,n.body) AS body,n.created_at,
+ COALESCE(p.reviewed_at,r.edited_at) AS edited_at,COALESCE(r.version,0) AS version
  FROM portal_order_notes n LEFT JOIN portal_note_revisions r ON r.version=(
  SELECT version FROM portal_note_revisions WHERE note_id=n.id ORDER BY version DESC LIMIT 1
+ ) LEFT JOIN portal_wish_proposals p ON p.id=(
+ SELECT id FROM portal_wish_proposals WHERE note_id=n.id AND status='approved' ORDER BY reviewed_at DESC,rowid DESC LIMIT 1
  ) WHERE n.booking_id=? ORDER BY n.created_at,n.id LIMIT 160`).bind(id).all();
  return (rows.results||[]).map(({version,...note})=>ownerView?{...note,version}:note);
 }
@@ -149,13 +153,11 @@ function readNote(value){
  const body=typeof value==='string'?value.trim():'';
  return body&&body.length<=2000&&!body.includes('\u0000')?body:'';
 }
-async function newNote(db,booking,author,kind,body,email=null){
- const sql=`INSERT INTO portal_order_notes(id,booking_id,author,kind,body,created_at)
-  SELECT ?,b.id,?,?,?,?`+bookingTables+` WHERE b.id=? AND (SELECT COUNT(*) FROM portal_order_notes WHERE booking_id=b.id AND author=?)<80`+
-  (author==='client'? " AND b.status IN ('pending','confirmed') AND d.final_status IS NULL AND "+owns:'');
- const args=[crypto.randomUUID(),author,kind,body,new Date().toISOString(),booking,author];
- if(author==='client')args.push(email);
- const result=await db.prepare(sql).bind(...args).run();
+async function newNote(db,booking,kind,body){
+ const result=await db.prepare(`INSERT INTO portal_order_notes(id,booking_id,author,kind,body,created_at)
+  SELECT ?,b.id,'owner',?,?,? FROM bookings b
+  WHERE b.id=? AND (SELECT COUNT(*) FROM portal_order_notes WHERE booking_id=b.id AND author='owner')<80`)
+  .bind(crypto.randomUUID(),kind,body,new Date().toISOString(),booking).run();
  return result.meta.changes===1;
 }
 
@@ -194,10 +196,16 @@ export async function customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send,lim
  if(path==='/api/customer/add-note'&&method==='POST'){
   const data=await parse(req);
   const body=readNote(data?.body);
-  if(!validId(data?.id)||!body)return fail('Напишите пожелание (до 2000 символов).');
+  const noteId=data?.noteId??null;
+  if(!validId(data?.id)||!body||(noteId!==null&&!validId(noteId)))return fail('Напишите пожелание (до 2000 символов).');
+  const booking=await env.DB.prepare('SELECT s.start_at,b.status,d.final_status'+bookingTables+' WHERE b.id=? AND '+owns).bind(data.id,current.email).first();
+  if(!booking)return fail('Заявка не найдена.',404);
+  if(!wishWindow(booking.start_at,booking.status,booking.final_status).can_edit)
+   return fail('Онлайн-уточнения закрыты. Если визит ещё впереди сегодня, свяжитесь напрямую с Дедом Морозом.',409);
   if(!await limit(req,env,'portal-note',12,60))return fail('Слишком много сообщений. Попробуйте позже.',429);
-  if(!await newNote(env.DB,data.id,'client','wish',body,current.email))return fail('Заявка недоступна для дополнений.',404);
-  return reply({ok:true},201);
+  if(!await submitWishProposal(env.DB,{id:data.id,noteId,body},current.email,bookingTables,owns))
+   return fail('Не удалось отправить. Проверьте срок и нет ли уже правки на согласовании.',409);
+  return reply({ok:true,status:'pending'},201);
  }
  return fail('Действие недоступно.',404);
 }
@@ -207,7 +215,14 @@ export async function ownerPortalNotes(req,db,url,{parse,reply,fail}){
  const input=req.method==='GET'?null:await parse(req);
  const id=input?.id||url.searchParams.get('id');
  if(!validId(id)||!await db.prepare('SELECT 1 FROM bookings WHERE id=?').bind(id).first())return fail('Заявка не найдена.',404);
- if(req.method==='GET')return reply({notes:await orderNotes(db,id,true)});
+ const response=async()=>({notes:await orderNotes(db,id,true),wishProposals:await listWishProposals(db,id)});
+ if(req.method==='GET')return reply(await response());
+ if(req.method==='POST'&&input?.action==='review-wish'){
+  const {proposalId,decision}=input;
+  if(!validId(proposalId)||!['approved','declined'].includes(decision))return fail('Выберите решение по пожеланию.');
+  if(!await reviewWishProposal(db,id,proposalId,decision))return fail('Решение уже принято или заявка закрыта.',409);
+  return reply(await response());
+ }
  if(req.method==='PATCH'){
   const {noteId,version}=input||{};
   const body=readNote(input?.body);
@@ -220,11 +235,11 @@ export async function ownerPortalNotes(req,db,url,{parse,reply,fail}){
    const note=await db.prepare("SELECT 1 FROM portal_order_notes WHERE id=? AND booking_id=? AND author='owner'").bind(noteId,id).first();
    return note?fail('Запись уже изменилась в другом окне. Скопируйте свой текст, отмените правку и обновите переписку.',409):fail('Дополнение не найдено.',404);
   }
-  return reply({notes:await orderNotes(db,id,true)});
+  return reply(await response());
  }
  const kind=input?.kind;
  const body=readNote(input?.body);
  if(!['update','meeting'].includes(kind)||!body)return fail('Выберите тип дополнения и напишите текст (до 2000 символов).');
- if(!await newNote(db,id,'owner',kind,body))return fail('Достигнут лимит дополнений для заявки.',409);
- return reply({notes:await orderNotes(db,id,true)},201);
+ if(!await newNote(db,id,kind,body))return fail('Достигнут лимит дополнений для заявки.',409);
+ return reply(await response(),201);
 }
