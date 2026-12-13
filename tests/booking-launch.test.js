@@ -576,7 +576,7 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
   return response;
  };
  const original = globalThis.fetch;
- const delivered = new Map(), attempts = new Map();
+ const delivered = new Map(), attempts = new Map(), portalLinks=[];
  let loseResponse = true;
  try {
   globalThis.fetch = async (url, options) => {
@@ -584,6 +584,7 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
    assert.equal(url,'https://api.resend.com/emails');
    const key = options.headers['Idempotency-Key'] || 'owner';
    const body = JSON.parse(options.body);
+   if(body.subject.includes('Ссылка для входа')){portalLinks.push(body);return Response.json({id:'synthetic-login'});}
    attempts.set(key,(attempts.get(key)||0)+1);
    if (delivered.has(key)) assert.deepEqual(delivered.get(key),body);
    delivered.set(key,body);
@@ -629,6 +630,9 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
   await Promise.all([send('confirm-request',{token}),send('confirm-request',{token})]);
   assert.equal((await send('confirm-request',{token})).status,200);
   assert.equal(delivered.size,3);
+  assert.equal(portalLinks.length,1);
+  assert.deepEqual(portalLinks[0].to,[payload.email]);
+  assert.match(portalLinks[0].text,/my-orders#[a-f0-9]{64}/);
   assert.equal((await release('confirmed','owner')).status,200);
   assert.equal((await release('confirmed','client')).status,200);
   assert.equal((await release('confirmed','client')).status,200);
@@ -662,7 +666,8 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
   assert.equal((await send('confirm-request',{token:autoToken})).status,200);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM booking_receipt_mail WHERE booking_id=? AND stage='confirmed'").get(next.id).n,1);
   assert.equal(sqlite.prepare('SELECT status FROM bookings WHERE id=?').get(next.id).status,'pending');
-  assert.equal(delivered.size,6); // Second email stays manual.
+  assert.equal(delivered.size,6); // Manual order receipt remains independent.
+  assert.equal(portalLinks.length,2);
  } finally { globalThis.fetch=original; }
 });
 

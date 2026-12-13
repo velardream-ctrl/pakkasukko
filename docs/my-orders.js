@@ -3,6 +3,10 @@ const status=$('status'), login=$('loginPanel'), list=$('listPanel'), detail=$('
 const base='/api/customer';
 let page=1,selected=null,view=0,bonusCode='';
 const fragment=location.hash.slice(1);
+const params=new URLSearchParams(location.search);
+const forceLogin=params.get('login')==='1';
+const orderParam=params.get('order')||'';
+const noticeOrder=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(orderParam)?orderParam:null;
 if(fragment)history.replaceState(null,'',location.pathname);
 let signIn=/^[a-f0-9]{64}$/.test(fragment)?fragment:null;
 
@@ -15,6 +19,9 @@ function say(node,text='',error=false){node.textContent=text;node.classList.togg
 function mode(current){
  login.hidden=current!=='login';list.hidden=current!=='list';detail.hidden=current!=='detail';
  $('logout').hidden=current==='login';
+ $('switchAccount').hidden=current==='login';
+ $('activeAccount').hidden=current==='login';
+ if(current==='login')$('activeAccount').textContent='';
 }
 async function request(path,data){
  const response=await fetch(base+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json'},
@@ -50,6 +57,7 @@ async function showList(){
  try{
   const result=await request('/orders?page='+page);
   if(version!==view)return;
+  $('activeAccount').textContent=result.account_email?'Вы вошли как '+result.account_email:'';
   mode('list');say(status);$('orders').replaceChildren();$('empty').hidden=result.orders.length!==0;
   $('paging').hidden=!result.hasMore&&page===1;$('page').textContent=String(page);
   $('prev').disabled=page===1;$('next').disabled=!result.hasMore;
@@ -86,6 +94,24 @@ function noteCard(note,windowInfo=null,proposal=null){
    const edit=line('button','Редактировать','secondary');edit.type='button';
    edit.onclick=()=>openWishEditor(node,note,edit);
    node.append(edit);
+  }
+ }
+ if(!isWish){
+  if(note.acknowledged_at){
+   node.append(line('small','Вы подтвердили ознакомление: '+instant(note.acknowledged_at),'hint'));
+  }else{
+   const ack=line('button','Я ознакомился с этой информацией','secondary');ack.type='button';
+   const feedback=line('small','','hint');feedback.setAttribute('role','status');
+   ack.onclick=async()=>{
+    const id=selected;
+    if(!id)return;
+    ack.disabled=true;
+    try{
+     await request('/acknowledge-note',{id,noteId:note.id,version:note.version});
+     ack.remove();say(feedback,'Ознакомление подтверждено.');
+    }catch(error){say(feedback,error.message,true);ack.disabled=false;}
+   };
+   node.append(ack,feedback);
   }
  }
  return node;
@@ -198,6 +224,7 @@ function paintBonus(order){
  }
 }
 function drawOrder(order,focus){
+ if(order.email)$('activeAccount').textContent='Вы вошли как '+order.email;
  mode('detail');say(status);paintPrice(order.price);
  paintCashLink(order.id,Boolean(order.cash_receipt));drawVisitAcknowledgement(order);
  $('number').textContent='Заявка № '+order.id.slice(0,8).toUpperCase();
@@ -238,12 +265,16 @@ function drawOrder(order,focus){
    :'Онлайн-уточнения по этой заявке закрыты.';
  if(focus)$('program').focus();
 }
-async function open(id,{focus=false}={}){
+async function open(id,{focus=false,fromNotice=false}={}){
  const version=++view;selected=id;say(status,'Открываем заявку…');
  try{
   const {order}=await request('/order?id='+encodeURIComponent(id));
   if(version===view)drawOrder(order,focus);
- }catch(error){if(version===view){if(error.status===401){selected=null;authScreen();}say(status,error.message,true);}}
+ }catch(error){if(version===view){
+  const needsLogin=error.status===401||(fromNotice&&error.status===404);
+  if(needsLogin){selected=null;authScreen();}
+  say(status,fromNotice&&needsLogin?'Войдите с email из этой заявки, чтобы открыть дополнение.':error.message,!needsLogin);
+ }}
 }
 $('visitAckConfirm').onclick=async()=>{
  const id=selected, currentView=view, button=$('visitAckConfirm');
@@ -271,7 +302,7 @@ $('newLink').onclick=()=>{signIn=null;authScreen();say(status);};
 $('linkLogin').onclick=async()=>{
  if(!signIn)return;
  const button=$('linkLogin');button.disabled=true;
- try{await request('/redeem',{token:signIn});signIn=null;await showList();}
+ try{await request('/redeem',{token:signIn});signIn=null;history.replaceState(null,'',location.pathname);await showList();}
  catch(error){say(status,error.message,true);}finally{button.disabled=false;}
 };
 $('logout').onclick=async()=>{
@@ -289,4 +320,6 @@ $('wishForm').onsubmit=async event=>{
  try{await request('/add-note',{id,body});if(selected===id&&view===currentView){$('wish').value='';await open(id);if(selected===id)say($('wishStatus'),'Пожелание отправлено на согласование.');}}
  catch(error){if(selected===id&&view===currentView)say($('wishStatus'),error.message,true);}finally{button.disabled=false;}
 };
-if(signIn)authScreen();else{authScreen();showList();}
+authScreen();
+if(forceLogin&&!signIn)say(status,'Укажите email из заявки или откройте отдельную ссылку для входа из письма.');
+if(!signIn&&!forceLogin){if(noticeOrder)open(noticeOrder,{focus:true,fromNotice:true});else showList();}

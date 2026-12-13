@@ -113,6 +113,10 @@ export async function redeemPortalLink(db,token){
     LEFT JOIN booking_details d ON d.booking_id=b.id WHERE p.booking_id=l.booking_id AND p.email=l.email
     AND lower(trim(b.email))=l.email AND b.status IN ('pending','confirmed') AND d.final_status IS NULL))`)
    .bind(fresh,t+sessionAge,old,t),
+  db.prepare(`INSERT INTO portal_account_activity(email,signed_in_at)
+   SELECT l.email,? FROM portal_login_links l WHERE l.digest=? AND EXISTS(SELECT 1 FROM portal_sessions WHERE digest=?)
+   ON CONFLICT(email) DO UPDATE SET signed_in_at=MAX(signed_in_at,excluded.signed_in_at)`)
+   .bind(new Date(t).toISOString(),old,fresh),
   db.prepare('DELETE FROM portal_login_links WHERE digest=?').bind(old)
  ]);
  return changed[1]?.meta.changes===1?resume:null;
@@ -156,24 +160,58 @@ async function portalOrder(db,email,id){
 }
 async function orderNotes(db,id,ownerView=false){
  const rows=await db.prepare(`SELECT n.id,n.author,n.kind,COALESCE(p.body,r.body,n.body) AS body,n.created_at,
- COALESCE(p.reviewed_at,r.edited_at) AS edited_at,COALESCE(r.version,0) AS version
- FROM portal_order_notes n LEFT JOIN portal_note_revisions r ON r.version=(
+ COALESCE(p.reviewed_at,r.edited_at) AS edited_at,COALESCE(r.version,0) AS version,
+ CASE WHEN a.version=COALESCE(r.version,0) THEN a.acknowledged_at END AS acknowledged_at,
+ CASE WHEN m.version=COALESCE(r.version,0) THEN m.state END AS mail_state
+ FROM portal_order_notes n LEFT JOIN portal_note_acknowledgements a ON a.note_id=n.id
+ LEFT JOIN portal_note_mail m ON m.note_id=n.id LEFT JOIN portal_note_revisions r ON r.version=(
  SELECT version FROM portal_note_revisions WHERE note_id=n.id ORDER BY version DESC LIMIT 1
  ) LEFT JOIN portal_wish_proposals p ON p.id=(
  SELECT id FROM portal_wish_proposals WHERE note_id=n.id AND status='approved' ORDER BY reviewed_at DESC,rowid DESC LIMIT 1
  ) WHERE n.booking_id=? ORDER BY n.created_at,n.id LIMIT 160`).bind(id).all();
- return (rows.results||[]).map(({version,...note})=>ownerView?{...note,version}:note);
+ return (rows.results||[]).map(({mail_state,...note})=>ownerView?{...note,mail_state}:note);
 }
 function readNote(value){
  const body=typeof value==='string'?value.trim():'';
  return body&&body.length<=2000&&!body.includes('\u0000')?body:'';
 }
 async function newNote(db,booking,kind,body){
+ const noteId=crypto.randomUUID();
  const result=await db.prepare(`INSERT INTO portal_order_notes(id,booking_id,author,kind,body,created_at)
   SELECT ?,b.id,'owner',?,?,? FROM bookings b
   WHERE b.id=? AND (SELECT COUNT(*) FROM portal_order_notes WHERE booking_id=b.id AND author='owner')<80`)
-  .bind(crypto.randomUUID(),kind,body,new Date().toISOString(),booking).run();
- return result.meta.changes===1;
+  .bind(noteId,kind,body,new Date().toISOString(),booking).run();
+ return result.meta.changes===1?noteId:null;
+}
+
+async function notifyOwnerNote(db,env,send,id,noteId,version){
+ if(!env||!send)return;
+ const target=await db.prepare(`SELECT b.email FROM bookings b
+  LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.id=?
+  AND b.status IN ('pending','confirmed') AND d.final_status IS NULL AND `+verifiedFor('b')).bind(id).first();
+ const to=portalEmail(target?.email);
+ let state='skipped';
+ if(to){
+  try{
+   await send(env,to,'Pakkasukko · Обновление по вашей заявке № '+id.slice(0,8).toUpperCase(),
+    'Здравствуйте! В личном кабинете Pakkasukko появилось новое дополнение или изменились инструкции по вашей заявке.\n\nОткрыть «Мои заявки»: '+siteUrl+'/my-orders?order='+id+'\n\nЕсли вы вышли из кабинета, запросите новую ссылку на тот же email. Подробности доступны только в кабинете.');
+   state='sent';
+  }catch{state='failed';}
+ }
+ await db.prepare(`INSERT INTO portal_note_mail(note_id,version,state)
+  SELECT id,?,? FROM portal_order_notes WHERE id=?
+  ON CONFLICT(note_id) DO UPDATE SET version=excluded.version,state=excluded.state WHERE excluded.version>=portal_note_mail.version`)
+  .bind(version,state,noteId).run();
+}
+async function ownerActivity(db,id){
+ const data=await db.prepare(`SELECT a.signed_in_at,o.opened_at,
+ (SELECT MAX(s.expires) FROM portal_sessions s WHERE s.email=lower(trim(b.email)) AND s.expires>?) AS active_session_expires
+ FROM bookings b
+ LEFT JOIN portal_account_activity a ON a.email=lower(trim(b.email))
+ LEFT JOIN portal_order_opened o ON o.booking_id=b.id WHERE b.id=? AND `+verifiedFor('b')).bind(Date.now(),id).first();
+ if(!data)return {signed_in_at:null,opened_at:null};
+ const fallback=data.active_session_expires?new Date(data.active_session_expires-sessionAge).toISOString():null;
+ return {signed_in_at:data.signed_in_at||fallback,opened_at:data.opened_at};
 }
 
 export async function customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send,limit}){
@@ -203,10 +241,26 @@ export async function customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send,lim
  }
  const current=await account(req,env.DB);
  if(!current)return fail('Войдите по ссылке из письма.',401);
- if(path==='/api/customer/orders'&&method==='GET')return reply(await portalOrders(env.DB,current.email,url.searchParams.get('page')));
+ if(path==='/api/customer/orders'&&method==='GET')return reply({...await portalOrders(env.DB,current.email,url.searchParams.get('page')),account_email:current.email});
  if(path==='/api/customer/order'&&method==='GET'){
   const row=await portalOrder(env.DB,current.email,url.searchParams.get('id'));
-  return row?reply({order:row}):fail('Заявка не найдена.',404);
+  if(!row)return fail('Заявка не найдена.',404);
+  await env.DB.prepare(`INSERT INTO portal_order_opened(booking_id,opened_at) VALUES(?,?)
+   ON CONFLICT(booking_id) DO UPDATE SET opened_at=MAX(opened_at,excluded.opened_at)`).bind(row.id,new Date().toISOString()).run();
+  return reply({order:row});
+ }
+ if(path==='/api/customer/acknowledge-note'&&method==='POST'){
+  const {id,noteId,version}=await parse(req);
+  if(!validId(id)||!validId(noteId)||!Number.isSafeInteger(version)||version<0)return fail('Уточнение не найдено.');
+  const result=await env.DB.prepare(`INSERT INTO portal_note_acknowledgements(note_id,version,acknowledged_at)
+   SELECT n.id,?,? FROM portal_order_notes n WHERE n.id=? AND n.booking_id=? AND n.author='owner'
+   AND COALESCE((SELECT MAX(version) FROM portal_note_revisions WHERE note_id=n.id),0)=?
+   AND EXISTS(SELECT 1`+bookingTables+` WHERE b.id=n.booking_id AND `+owns+`)
+   ON CONFLICT(note_id) DO UPDATE SET version=excluded.version,acknowledged_at=CASE
+    WHEN excluded.version=portal_note_acknowledgements.version THEN portal_note_acknowledgements.acknowledged_at ELSE excluded.acknowledged_at END`)
+   .bind(version,new Date().toISOString(),noteId,id,version,current.email).run();
+  if(!result.meta.changes)return fail('Дополнение недоступно или уже изменилось. Откройте заявку заново.',409);
+  return reply({ok:true});
  }
  if(path==='/api/customer/cash-receipt/pdf'&&method==='GET'){
   const id=url.searchParams.get('id');
@@ -245,12 +299,12 @@ export async function customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send,lim
  return fail('Действие недоступно.',404);
 }
 
-export async function ownerPortalNotes(req,db,url,{parse,reply,fail}){
+export async function ownerPortalNotes(req,db,url,{parse,reply,fail,env,send}){
  if(!['GET','POST','PATCH'].includes(req.method))return fail('Действие недоступно.',405);
  const input=req.method==='GET'?null:await parse(req);
  const id=input?.id||url.searchParams.get('id');
  if(!validId(id)||!await db.prepare('SELECT 1 FROM bookings WHERE id=?').bind(id).first())return fail('Заявка не найдена.',404);
- const response=async()=>({notes:await orderNotes(db,id,true),wishProposals:await listWishProposals(db,id,true)});
+ const response=async()=>({notes:await orderNotes(db,id,true),wishProposals:await listWishProposals(db,id,true),activity:await ownerActivity(db,id)});
  if(req.method==='GET')return reply(await response());
  if(req.method==='POST'&&input?.action==='correct-declined-wish'){
   if(!validId(input.proposalId))return fail('Выберите отклонённое пожелание.');
@@ -268,19 +322,28 @@ export async function ownerPortalNotes(req,db,url,{parse,reply,fail}){
   const {noteId,version}=input||{};
   const body=readNote(input?.body);
   if(!validId(noteId)||!Number.isSafeInteger(version)||version<0||!body)return fail('Напишите текст дополнения (до 2000 символов).');
+  const current=await db.prepare(`SELECT COALESCE(r.body,n.body) AS body,COALESCE(r.version,0) AS version
+   FROM portal_order_notes n LEFT JOIN portal_note_revisions r ON r.version=(SELECT MAX(version)
+   FROM portal_note_revisions WHERE note_id=n.id) WHERE n.id=? AND n.booking_id=? AND n.author='owner'`)
+   .bind(noteId,id).first();
+  if(current?.body===body&&current.version===version)return reply(await response());
   const result=await db.prepare(`INSERT INTO portal_note_revisions(note_id,body,edited_at)
    SELECT n.id,?,? FROM portal_order_notes n WHERE n.id=? AND n.booking_id=? AND n.author='owner'
-   AND COALESCE((SELECT MAX(version) FROM portal_note_revisions WHERE note_id=n.id),0)=?`)
-   .bind(body,new Date().toISOString(),noteId,id,version).run();
-  if(!result.meta.changes){
+   AND COALESCE((SELECT MAX(version) FROM portal_note_revisions WHERE note_id=n.id),0)=?
+   RETURNING version`)
+   .bind(body,new Date().toISOString(),noteId,id,version).first();
+  if(!result){
    const note=await db.prepare("SELECT 1 FROM portal_order_notes WHERE id=? AND booking_id=? AND author='owner'").bind(noteId,id).first();
    return note?fail('Запись уже изменилась в другом окне. Скопируйте свой текст, отмените правку и обновите переписку.',409):fail('Дополнение не найдено.',404);
   }
+  await notifyOwnerNote(db,env,send,id,noteId,result.version);
   return reply(await response());
  }
  const kind=input?.kind;
  const body=readNote(input?.body);
  if(!['update','meeting'].includes(kind)||!body)return fail('Выберите тип дополнения и напишите текст (до 2000 символов).');
- if(!await newNote(db,id,kind,body))return fail('Достигнут лимит дополнений для заявки.',409);
+ const noteId=await newNote(db,id,kind,body);
+ if(!noteId)return fail('Достигнут лимит дополнений для заявки.',409);
+ await notifyOwnerNote(db,env,send,id,noteId,0);
  return reply(await response(),201);
 }

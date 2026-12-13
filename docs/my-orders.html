@@ -9,6 +9,7 @@
 <header class="portal-top"><div class="wrap top-row"><a href="/" class="brand"><img src="/assets/pakkasukko-medallion.png" alt="" width="43" height="43"> PAKKASUKKO</a><button type="button" class="secondary" id="logout" hidden>Выйти</button></div></header>
 <main class="wrap">
 <p class="eyebrow">Почта Деда Мороза</p><h1>Мои заявки</h1>
+<p class="hint" id="activeAccount" hidden></p><a id="switchAccount" href="/my-orders?login=1" hidden>Войти с другим email</a>
 <p id="status" role="status" aria-live="polite"></p>
 <section class="paper" id="loginPanel" hidden>
  <h2>Вход по email</h2><p>Укажите email из заявки. Если вы уже подтвердили её по почте, мы пришлём одноразовую ссылку для входа.</p>
@@ -42,6 +43,7 @@
  <section class="paper" id="bonusPanel" hidden><h2 id="bonusHeading">Подарочный бонус 5 €</h2><p id="bonusExpiry"></p><div id="bonusActive" hidden><label for="bonusText">Текст и код, которыми можно поделиться</label><textarea id="bonusText" readonly rows="4"></textarea><button type="button" class="secondary" id="copyBonus">Копировать код</button></div><p id="bonusStatus" role="status"></p></section>
  <section class="paper" id="meetingPanel" hidden><h2>Как встретить Деда Мороза</h2><div id="meetingNotes" class="notes"></div></section>
  <section class="paper"><h2>Дополнения к заявке</h2>
+  <p class="hint">Дед Мороз видит, когда вы открыли заявку. Ознакомление отмечается только после вашего нажатия кнопки под конкретным дополнением.</p>
   <p id="noNotes">Дополнений пока нет.</p><div id="notes" class="notes"></div>
   <p id="wishDeadline" class="hint"></p>
   <form id="wishForm"><label for="wish">Новое пожелание</label>
@@ -53,4 +55,4 @@
  </section>
 </section>
 <p class="foot"><a href="/">На сайт Pakkasukko</a> · <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Конфиденциальность</a></p>
-</main><script type="module" src="/my-orders.js?v=6-used-bonus"></script></body></html>
+</main><script type="module" src="/my-orders.js?v=7-customer-activity"></script></body></html>

@@ -12,9 +12,11 @@ export function appendCustomerNotes(card,booking,request){
   if(pending)caption.append(make('strong',' · На согласовании: '+pending,'customer-wish-pending'));
  }
  updateCaption(booking.customer_note_count,booking.customer_pending_wish_count);
- const explain=make('p','Пожелания и правки клиента вступают в силу только после вашего согласования. Свои записи можно исправлять. Исходная заявка, время и стоимость не меняются.');
+ const explain=make('p','Пожелания и правки клиента вступают в силу только после вашего согласования. Свои записи можно исправлять. Исходная заявка, время и стоимость не меняются. При добавлении или правке записи клиенту с подтверждённым email автоматически отправляется уведомление.');
  const proposalsFeed=make('section',undefined,'customer-wish-list');
  proposalsFeed.hidden=true;
+ const activityLine=make('p');activityLine.hidden=true;
+ const noticeLabel=state=>({sent:'Письмо передано почтовому сервису.',failed:'Письмо не отправилось. Дополнение сохранено в кабинете.',skipped:'Письмо не отправлено: email не подтверждён или заявка закрыта.'})[state]||'';
  const feed=make('div',undefined,'customer-note-feed');feed.setAttribute('aria-live','polite');
  const form=make('form');form.hidden=true;
  const kindLabel=make('label','Что добавить');
@@ -50,9 +52,14 @@ export function appendCustomerNotes(card,booking,request){
   panel.append(invite,delivery);
  }
  let editing=false,reviewing=false;
- panel.append(proposalsFeed,feed,load,form);
+ panel.append(activityLine,proposalsFeed,feed,load,form);
  card.append(panel);
- function renderNotes(notes,proposals=[]){
+ function renderNotes(notes,proposals=[],activity){
+  if(activity){
+   activityLine.hidden=false;
+   const stamp=value=>value&&!Number.isNaN(+new Date(value))?time.format(new Date(value)):'нет отметки';
+   activityLine.textContent='Последний вход: '+stamp(activity.signed_in_at)+' · Открытие этой заявки: '+stamp(activity.opened_at)+' (время Финляндии)';
+  }
   feed.replaceChildren();
   form.hidden=false;
   updateCaption(notes.filter(x=>x.author==='client').length,proposals.filter(x=>x.status==='pending').length);
@@ -66,6 +73,8 @@ export function appendCustomerNotes(card,booking,request){
    item.append(make('strong',types[entry.kind]),make('small',Number.isNaN(+stamp)?'':time.format(stamp)),content);
    if(edited&&!Number.isNaN(+edited))item.append(make('small','Изменено: '+time.format(edited)));
    if(entry.author==='owner'){
+    item.append(make('small',entry.acknowledged_at?'Ознакомление подтверждено: '+time.format(new Date(entry.acknowledged_at)):'Ознакомление не подтверждено'));
+    if(entry.mail_state)item.append(make('small',noticeLabel(entry.mail_state)));
     const actions=make('div',undefined,'customer-note-actions');
     const edit=make('button','Редактировать');edit.type='button';
     edit.onclick=()=>beginEdit(entry,item,content,edit);
@@ -106,7 +115,7 @@ export function appendCustomerNotes(card,booking,request){
       const payload=correcting?{id:booking.id,action:'correct-declined-wish',proposalId:entry.id}:
        {id:booking.id,action:'review-wish',proposalId:entry.id,decision};
       const data=await request('/api/admin/bookings/customer-notes','POST',payload);
-      renderNotes(data.notes,data.wishProposals);
+      renderNotes(data.notes,data.wishProposals,data.activity);
       feedback.textContent=correcting?'Отказ исправлен. Пожелание согласовано.':
        decision==='approved'?'Пожелание согласовано.':'Клиент увидит, что пожелание не согласовано.';
       feedback.tabIndex=-1;feedback.focus();
@@ -154,8 +163,8 @@ export function appendCustomerNotes(card,booking,request){
    save.disabled=true;cancel.disabled=true;input.readOnly=true;result.textContent='Сохраняем…';
    try{
     const response=await request('/api/admin/bookings/customer-notes','PATCH',{id:booking.id,noteId:entry.id,version:entry.version,body:text});
-    finish();renderNotes(response.notes,response.wishProposals);
-    feedback.textContent='Изменения сохранены. Клиент увидит новый текст.';
+    finish();renderNotes(response.notes,response.wishProposals,response.activity);
+    feedback.textContent='Изменения сохранены. Клиент увидит новый текст. '+noticeLabel(response.notes.find(note=>note.id===entry.id)?.mail_state);
     feedback.tabIndex=-1;feedback.focus();
    }catch(error){result.textContent=error.message;save.disabled=false;cancel.disabled=false;input.readOnly=false;}
   };
@@ -164,7 +173,7 @@ export function appendCustomerNotes(card,booking,request){
  async function refresh(){
   if(editing||reviewing)return;
   load.disabled=true;
-  try{const response=await request('/api/admin/bookings/customer-notes?id='+encodeURIComponent(booking.id));renderNotes(response.notes,response.wishProposals);}
+  try{const response=await request('/api/admin/bookings/customer-notes?id='+encodeURIComponent(booking.id));renderNotes(response.notes,response.wishProposals,response.activity);}
   catch(error){feed.replaceChildren(make('p',error.message,'error'));}
   finally{load.disabled=false;}
  }
@@ -177,7 +186,7 @@ export function appendCustomerNotes(card,booking,request){
   publish.disabled=true;feedback.textContent='Сохраняем…';
   try{
    const response=await request('/api/admin/bookings/customer-notes','POST',{id:booking.id,kind:kind.value,body:text});
-   body.value='';renderNotes(response.notes,response.wishProposals);feedback.textContent='Дополнение доступно клиенту.';
+   body.value='';renderNotes(response.notes,response.wishProposals,response.activity);feedback.textContent='Дополнение доступно клиенту. '+noticeLabel(response.notes.filter(note=>note.author==='owner').slice(-1)[0]?.mail_state);
   }catch(error){feedback.textContent=error.message;}finally{publish.disabled=false;}
  };
  return panel;

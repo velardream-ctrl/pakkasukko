@@ -436,3 +436,20 @@ WHEN NOT EXISTS (
 BEGIN SELECT RAISE(ABORT,'visit not completed'); END;
 CREATE TRIGGER IF NOT EXISTS customer_visit_ack_immutable BEFORE UPDATE ON customer_visit_acknowledgements
 BEGIN SELECT RAISE(ABORT,'visit acknowledgement is immutable'); END;
+
+-- Track only authenticated actions, not email pixels, IP addresses or devices.
+CREATE TABLE IF NOT EXISTS portal_account_activity (
+ email TEXT PRIMARY KEY, signed_in_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS portal_order_opened (
+ booking_id TEXT PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
+ opened_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS portal_note_acknowledgements (
+ note_id TEXT PRIMARY KEY REFERENCES portal_order_notes(id) ON DELETE CASCADE,
+ version INTEGER NOT NULL, acknowledged_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS portal_note_mail (
+ note_id TEXT PRIMARY KEY REFERENCES portal_order_notes(id) ON DELETE CASCADE,
+ version INTEGER NOT NULL, state TEXT NOT NULL CHECK(state IN ('sent','failed','skipped'))
+);
