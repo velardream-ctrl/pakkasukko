@@ -17,10 +17,12 @@ function fixture(){
  const env={DB:{prepare,batch(entries){sqlite.exec('BEGIN');try{const results=entries.map(e=>e.run());sqlite.exec('COMMIT');return results;}catch(error){sqlite.exec('ROLLBACK');throw error;}}},SESSION_SECRET:crypto.randomUUID(),ADMIN_PASSWORD:'a_very_good_test_password',ACCEPT_BOOKINGS:'true'};
  let cookie='';
  async function request(path,body){
+  const pending=[];
   const response=await worker.fetch(new Request('https://calendar.test/api/'+path,{
    method:body===undefined?'GET':'POST',headers:{Origin:'https://calendar.test',Cookie:cookie,'Content-Type':'application/json'},
    body:body===undefined?undefined:JSON.stringify(body)
-  }),env,{waitUntil:()=>{}});
+  }),env,{waitUntil:task=>pending.push(task)});
+  await Promise.all(pending);
   if(path==='admin/login'&&response.ok)cookie=response.headers.get('Set-Cookie').split(';')[0];
   return response;
  }
