@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {appendCustomerNotes} from '../docs/customer-notes-admin.js';
 import worker from '../src/worker.js';
+import {wishWindow} from '../src/customer-wishes.js';
 const schema=readFileSync(new URL('../schema.sql',import.meta.url),'utf8');
 
 function fixture(){
@@ -18,13 +19,13 @@ function fixture(){
  const seed=({email,minute,verified=false,confirmed=false,group=null})=>{
   const slot=crypto.randomUUID(),id=crypto.randomUUID();
   const actualHour=String(18+Number(minute)).padStart(2,'0');
-  sql.prepare("INSERT INTO slots(id,start_at,end_at,created_at,status) VALUES(?,?,?,?,'open')").run(slot,'2026-12-30T'+actualHour+':00','2026-12-30T'+actualHour+':30','2026-12-13');
+  sql.prepare("INSERT INTO slots(id,start_at,end_at,created_at,status) VALUES(?,?,?,?,'open')").run(slot,'2099-12-30T'+actualHour+':00','2099-12-30T'+actualHour+':30','2026-12-13');
   sql.prepare('INSERT INTO bookings(id,slot_id,service,name,phone,email,city,address,message,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
    .run(id,slot,'Сказка для всей семьи','Тест','0000000000',email,'Kitee','Тестовый дом','Ребёнок, 8 лет\nПесня про ёлочку.',confirmed?'confirmed':'pending','2026-12-13T10:'+minute);
   sql.prepare('INSERT INTO booking_details(booking_id,notes) VALUES(?,?)').run(id,'НЕ ПОКАЗЫВАТЬ: внутренняя заметка');
   sql.prepare('INSERT INTO booking_program(booking_id,guest_names,program_notes) VALUES(?,?,?)').run(id,'Админские имена','Скрытый реквизит');
   sql.prepare('INSERT INTO booking_quotes(booking_id,snapshot,summary) VALUES(?,?,?)').run(id,JSON.stringify({durationMinutes:30,performerCast:'duo',groupId:group,prepayment:{internal:'private'}}),'Скрытый расчёт');
-  sql.prepare('INSERT INTO portal_original_times VALUES(?,?,?)').run(id,'2026-12-30T17:'+minute,'2026-12-30T18:'+minute);
+  sql.prepare('INSERT INTO portal_original_times VALUES(?,?,?)').run(id,'2099-12-30T17:'+minute,'2099-12-30T18:'+minute);
   if(verified)sql.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) VALUES(?,'confirmed','home',0)").run(id);
   return id;
  };
@@ -76,11 +77,24 @@ test('one-use sign-in isolates email identities and owner can correct own notes 
   assert.equal((await req('admin/bookings/customer-notes',{id:a,body:'Подарки после звонка.',kind:'meeting'},admin)).status,201);
   const order=(await (await req('customer/order?id='+a,undefined,alice)).json()).order;
   assert.equal(order.message,'Ребёнок, 8 лет\nПесня про ёлочку.');
-  assert.equal(order.requested_start,'2026-12-30T17:00');assert.equal(order.start_at,'2026-12-30T18:00');
+  assert.equal(order.requested_start,'2099-12-30T17:00');assert.equal(order.start_at,'2099-12-30T18:00');
   assert.equal(order.cast,'Дед Мороз и Снегурочка');assert.equal(order.duration_minutes,30);
-  assert.equal(order.notes.length,3);
-  assert.equal(order.notes.find(x=>x.body==='Можно в 18:30.').author,'client');
-  assert.equal(order.notes.find(x=>x.body==='Можно в 18:30.').kind,'wish');
+  assert.equal(order.notes.length,2);
+  assert.deepEqual(order.wish_proposals.map(p=>[p.body,p.status]),[['Можно в 18:30.','pending']]);
+  const firstWish=order.wish_proposals[0];
+  const decide=(proposalId,decision,auth=admin,id=a)=>req('admin/bookings/customer-notes',{id,action:'review-wish',proposalId,decision},auth);
+  assert.equal((await decide(firstWish.id,'approved',alice)).status,401);
+  assert.equal((await decide(firstWish.id,'approved',admin,b)).status,409);
+  const dashboardResponse=await req('admin/dashboard',undefined,admin);
+  assert.equal(dashboardResponse.status,200);
+  const dashboard=(await dashboardResponse.json()).bookings;
+  assert.equal(dashboard.find(row=>row.id===a).customer_pending_wish_count,1);
+  assert.equal((await decide(firstWish.id,'approved')).status,200);
+  assert.equal((await decide(firstWish.id,'declined')).status,409);
+  const agreed=(await (await req('customer/order?id='+a,undefined,alice)).json()).order;
+  assert.equal(agreed.notes.length,3);
+  assert.equal(agreed.notes.find(x=>x.body==='Можно в 18:30.').author,'client');
+  assert.equal(agreed.notes.find(x=>x.body==='Можно в 18:30.').kind,'wish');
   assert.doesNotMatch(JSON.stringify(order),/Скрытый|Админские|private|НЕ ПОКАЗЫВАТЬ/);
   assert.equal((await req('customer/order?id='+a,{message:'замена'},alice)).status,404);
   assert.throws(()=>sql.exec("UPDATE portal_order_notes SET body='перезапись'"),/append-only/);
@@ -109,6 +123,34 @@ test('one-use sign-in isolates email identities and owner can correct own notes 
   assert.equal(sql.prepare('SELECT body FROM portal_order_notes WHERE id=?').get(own.id).body,own.body);
   assert.equal(sql.prepare('SELECT COUNT(*) n FROM portal_note_revisions').get().n,1);
   assert.throws(()=>sql.prepare("INSERT INTO portal_note_revisions(note_id,body,edited_at) VALUES(?, 'перезапись', '2026')").run(wish.id),/only owner notes/);
+  const get=async()=>(await (await req('customer/order?id='+a,undefined,alice)).json()).order;
+  assert.equal((await req('customer/add-note',{id:a,noteId:own.id,body:'Попытка сменить текст владельца.'},alice)).status,409);
+  assert.equal((await req('customer/add-note',{id:sibling,noteId:wish.id,body:'Не та заявка.'},alice)).status,409);
+  assert.equal((await req('customer/add-note',{id:a,noteId:wish.id,body:'Новый стих: про снег.'},alice)).status,201);
+  assert.equal((await req('customer/add-note',{id:a,noteId:wish.id,body:'Вторая одновременная правка.'},alice)).status,409);
+  let snapshot=await get();
+  assert.equal(snapshot.notes.find(x=>x.id===wish.id).body,wish.body);
+  const pending=snapshot.wish_proposals.find(x=>x.status==='pending');
+  assert.equal(pending.target_note_id,wish.id);
+  assert.equal((await decide(pending.id,'declined')).status,200);
+  snapshot=await get();
+  assert.equal(snapshot.notes.find(x=>x.id===wish.id).body,wish.body);
+  assert.equal(snapshot.wish_proposals.find(x=>x.id===pending.id).status,'declined');
+  assert.equal((await req('customer/add-note',{id:a,noteId:wish.id,body:'Песня про зиму.'},alice)).status,201);
+  const accepted=(await get()).wish_proposals.find(x=>x.status==='pending');
+  assert.equal((await decide(accepted.id,'approved')).status,200);
+  snapshot=await get();
+  assert.equal(snapshot.notes.find(x=>x.id===wish.id).body,'Песня про зиму.');
+  assert.equal(sql.prepare('SELECT body FROM portal_order_notes WHERE id=?').get(wish.id).body,wish.body);
+  assert.equal(snapshot.message,'Ребёнок, 8 лет\nПесня про ёлочку.');
+  assert.equal(snapshot.start_at,'2099-12-30T18:00');
+  const currentDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  sql.prepare("UPDATE slots SET start_at=?,end_at=? WHERE id=(SELECT slot_id FROM bookings WHERE id=?)").run(currentDay+'T18:00',currentDay+'T18:30',a);
+  snapshot=await get();
+  assert.equal(snapshot.wish_window.can_edit,false);assert.equal(snapshot.wish_window.visit_day,true);
+  assert.equal((await req('customer/add-note',{id:a,noteId:wish.id,body:'Слишком поздно.'},alice)).status,409);
+  assert.equal((await req('customer/add-note',{id:a,body:'Слишком поздно и для новых.'},alice)).status,409);
+  assert.equal(delivered.length,1); // Login link only; reviews are in the cabinet.
   await req('customer/logout',{},alice);
   assert.equal((await req('customer/orders',undefined,alice)).status,401);
  }finally{globalThis.fetch=old;}
@@ -132,7 +174,7 @@ test('owner can invite a previously confirmed visit but identity is not verified
   assert.equal(login.status,200);
   assert.equal((await req('customer/redeem',{token})).status,400);
   const order=(await (await req('customer/order?id='+id,undefined,cookie(login))).json()).order;
-  assert.equal(order.id,id);assert.equal(order.status,'confirmed');assert.equal(order.start_at,'2026-12-30T18:00');
+  assert.equal(order.id,id);assert.equal(order.status,'confirmed');assert.equal(order.start_at,'2099-12-30T18:00');
   const verified=sql.prepare('SELECT email FROM portal_verified_bookings WHERE booking_id=?').get(id);
   assert.equal(verified.email,'jelena@example.test');
  }finally{globalThis.fetch=old;}
@@ -198,5 +240,37 @@ test('owner can edit a saved addition inline; cancelling keeps it and customer t
  assert.match(panel.textContent,/Клиент увидит новый текст/);
  assert.match(panel.querySelector('.customer-note-client').textContent,/Разучили песенку/);
  assert.deepEqual(calls.at(-1),{path:'/api/admin/bookings/customer-notes',method:'PATCH',payload:{id,noteId,version:0,body:'Ориентировочно 18:30'}});
+ dom.window.close();
+});
+
+test('wishes close at midnight before the visit in Helsinki in winter and summer',()=>{
+ const winter='2026-12-30T18:30';
+ assert.deepEqual(wishWindow(winter,'confirmed',null,new Date('2026-12-29T21:59:59Z')).deadline,'2026-12-29');
+ assert.equal(wishWindow(winter,'confirmed',null,new Date('2026-12-29T21:59:59Z')).can_edit,true);
+ const next=wishWindow(winter,'confirmed',null,new Date('2026-12-29T22:00:00Z'));
+ assert.equal(next.can_edit,false);assert.equal(next.visit_day,true);
+ assert.equal(wishWindow('2026-07-14T18:30','confirmed',null,new Date('2026-07-13T21:00:00Z')).can_edit,false);
+ assert.equal(wishWindow(winter,'confirmed','cancelled',new Date('2026-12-29T21:59:59Z')).can_edit,false);
+});
+
+test('owner sees pending wish count immediately and compares current vs proposed before approving',async()=>{
+ const dom=new JSDOM('<article></article>',{url:'https://calendar.test/admin'});
+ const article=dom.window.document.querySelector('article');
+ const id=crypto.randomUUID(),wishId=crypto.randomUUID(),proposalId=crypto.randomUUID();
+ const current={id:wishId,author:'client',kind:'wish',body:'Текущий текст',created_at:new Date().toISOString()};
+ const proposal={id:proposalId,target_note_id:wishId,status:'pending',body:'Предложенный вариант',created_at:new Date().toISOString()};
+ const panel=appendCustomerNotes(article,{id,customer_note_count:1,customer_pending_wish_count:1},async(path,method,payload)=>{
+  if(!payload)return {notes:[current],wishProposals:[proposal]};
+  assert.deepEqual(payload,{id,action:'review-wish',proposalId,decision:'approved'});
+  return {notes:[{...current,body:proposal.body}],wishProposals:[{...proposal,status:'approved'}]};
+ });
+ assert.match(panel.querySelector('summary').textContent,/На согласовании: 1/);
+ panel.open=true;panel.dispatchEvent(new dom.window.Event('toggle'));await Promise.resolve();
+ assert.match(panel.querySelector('.customer-wish-list').textContent,/Текущий согласованный текстТекущий текстПредложенный текстПредложенный вариант/);
+ const button=[...panel.querySelectorAll('button')].find(x=>x.textContent==='Прочитал и согласовал');
+ button.click();await Promise.resolve();
+ assert.doesNotMatch(panel.querySelector('summary').textContent,/На согласовании/);
+ assert.match(panel.querySelector('.customer-wish-list').textContent,/Согласовано/);
+ assert.match(panel.querySelector('.customer-note-feed').textContent,/Предложенный вариант/);
  dom.window.close();
 });

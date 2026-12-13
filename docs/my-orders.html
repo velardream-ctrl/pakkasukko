@@ -30,12 +30,15 @@
  <section class="paper" id="meetingPanel" hidden><h2>Как встретить Деда Мороза</h2><div id="meetingNotes" class="notes"></div></section>
  <section class="paper"><h2>Дополнения к заявке</h2>
   <p id="noNotes">Дополнений пока нет.</p><div id="notes" class="notes"></div>
-  <form id="wishForm"><label for="wish">Добавить пожелание</label>
+  <p id="wishDeadline" class="hint"></p>
+  <section id="proposalPanel" hidden><h3>Согласование пожеланий</h3><div id="wishProposals" class="notes"></div></section>
+  <form id="wishForm"><label for="wish">Новое пожелание</label>
    <textarea id="wish" rows="4" required maxlength="2000" placeholder="Например: подарки будут у входа; удобнее начать в 18:30."></textarea>
-   <p class="hint">Пожелание увидит организатор. Дату и время нужно согласовать отдельно.</p>
-   <button type="submit">Добавить пожелание</button><p id="wishStatus" role="status" aria-live="polite"></p>
+   <p class="hint">Пожелание считается согласованным, только когда Дед Мороз подтвердит его в кабинете. Дату и время согласовывайте отдельно.</p>
+   <button type="submit">Отправить на согласование</button>
   </form>
+  <p id="wishStatus" role="status" aria-live="polite"></p>
  </section>
 </section>
 <p class="foot"><a href="/">На сайт Pakkasukko</a> · <a href="/privacy.html">Конфиденциальность</a></p>
-</main><script type="module" src="/my-orders.js?v=2"></script></body></html>
+</main><script type="module" src="/my-orders.js?v=2-wish-approval"></script></body></html>

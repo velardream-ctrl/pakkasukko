@@ -317,3 +317,30 @@ WHEN NOT EXISTS(SELECT 1 FROM portal_order_notes WHERE id=NEW.note_id AND author
 BEGIN SELECT RAISE(ABORT,'only owner notes have revisions'); END;
 CREATE TRIGGER IF NOT EXISTS portal_note_revisions_append_only BEFORE UPDATE ON portal_note_revisions
 BEGIN SELECT RAISE(ABORT,'portal note revision is append-only'); END;
+
+-- Wishes and suggested corrections require explicit approval. The previous text remains agreed until approval.
+CREATE TABLE IF NOT EXISTS portal_wish_proposals (
+ id TEXT PRIMARY KEY, booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+ note_id TEXT REFERENCES portal_order_notes(id) ON DELETE CASCADE,
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 2000),
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','declined')),
+ created_at TEXT NOT NULL, reviewed_at TEXT,
+ CHECK((status='pending') = (reviewed_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS portal_wish_proposals_booking ON portal_wish_proposals(booking_id,created_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS portal_wish_proposals_revision ON portal_wish_proposals(note_id,reviewed_at DESC,id DESC) WHERE status='approved';
+CREATE UNIQUE INDEX IF NOT EXISTS portal_wish_proposals_one_pending_edit ON portal_wish_proposals(note_id) WHERE status='pending' AND note_id IS NOT NULL;
+CREATE TRIGGER IF NOT EXISTS portal_wish_proposals_initial_state BEFORE INSERT ON portal_wish_proposals
+WHEN NEW.status<>'pending' OR (NEW.note_id IS NOT NULL AND NOT EXISTS(
+ SELECT 1 FROM portal_order_notes WHERE id=NEW.note_id AND booking_id=NEW.booking_id AND author='client'))
+BEGIN SELECT RAISE(ABORT,'invalid client wish proposal'); END;
+CREATE TRIGGER IF NOT EXISTS portal_wish_proposals_finalize_only BEFORE UPDATE ON portal_wish_proposals
+WHEN OLD.status<>'pending' OR NEW.status='pending' OR NEW.id<>OLD.id OR NEW.booking_id<>OLD.booking_id
+ OR NEW.note_id IS NOT OLD.note_id OR NEW.body<>OLD.body OR NEW.created_at<>OLD.created_at
+BEGIN SELECT RAISE(ABORT,'invalid client wish review'); END;
+CREATE TRIGGER IF NOT EXISTS portal_wish_proposals_approve_new AFTER UPDATE OF status ON portal_wish_proposals
+WHEN NEW.status='approved' AND NEW.note_id IS NULL
+BEGIN
+ INSERT INTO portal_order_notes(id,booking_id,author,kind,body,created_at)
+ VALUES(NEW.id,NEW.booking_id,'client','wish',NEW.body,NEW.created_at);
+END;
