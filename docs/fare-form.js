@@ -27,6 +27,8 @@ export function mountFares(form,config){
   for(const [text,href] of [['Конфиденциальность Google','https://policies.google.com/privacy'],['Условия Google Maps','https://maps.google.com/help/terms_maps.html']]){const a=document.createElement('a');a.textContent=text;a.href=href;a.target='_blank';a.rel='noopener noreferrer';mapNotice.append(a,' ');}routeBox.append(mapNotice);
   const routeLink=document.createElement('a');routeLink.target='_blank';routeLink.rel='noopener noreferrer';routeLink.textContent='Посмотреть маршрут на Google Maps ↗';routeBox.append(routeLink);
   const routeNote=document.createElement('p');routeNote.setAttribute('aria-live','polite');routeBox.append(routeNote);
+  const railNote=document.createElement('p');railNote.id='otherCityRailNote';railNote.hidden=true;
+  railNote.textContent="В отдалённые города Дед Мороз может приехать поездом, если заранее согласованы встреча на вокзале и переезды между адресами. В этом случае расходы на дорогу рассчитываются по стоимости билетов туда и обратно, а не по километражу. Итоговую цену согласуем с вами до подтверждения заказа.";routeBox.append(railNote);
   let estimate=null,requestId=0,busy=false,lastCity='',pin=null,mapController,routeController,readAddress=()=>form.elements.address.value,writeAddress=v=>{form.elements.address.value=v;};
   const selectedCity=()=>select.value==='Другой город'?input.value.trim():select.value;
   function clearEstimate(){pin=null;estimate=null;requestId++;busy=false;routeController?.abort();}
@@ -40,6 +42,7 @@ export function mountFares(form,config){
    if(lastCity!==key){lastCity=key;clearMap();}
    if(count>1||remote||!settings.enabled||!settings.configured){if(!mapBox.hidden||pin||estimate)clearMap();}
    distanceRow.hidden=!other;routeBox.hidden=remote;distance.hidden=!other;
+   railNote.hidden=!other||!!known||remote;
    lookup.hidden=!!known&&!pin||!settings.enabled||!settings.configured;lookup.disabled=busy||!validCityQuery(raw);
    mapButton.hidden=!settings.enabled||!settings.configured||!settings.browserKey||!settings.mapId||count>1;mapButton.disabled=!validCityQuery(raw);
    mapNotice.hidden=mapButton.hidden;
