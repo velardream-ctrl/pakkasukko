@@ -1,3 +1,5 @@
+import {confirmCustomerAcknowledgement,readCustomerAcknowledgement} from './customer-acknowledgement.js';
+import {latestCashReceipt,cashReceiptPdf,receiptNumber} from './cash-receipts.js';
 import {readBookingPrice} from './customer-price.js';
 import {siteUrl} from './request-email.js';
 import {listWishProposals,reviewWishProposal,submitWishProposal,wishWindow} from './customer-wishes.js';
@@ -138,10 +140,12 @@ async function portalOrder(db,email,id){
   WHERE a.source_booking_id=? AND a.expires_unix>unixepoch('now') AND c.state='gifted'
   AND ?='confirmed' AND COALESCE(?,'')<>'cancelled'
   AND NOT EXISTS(SELECT 1 FROM gift_redemptions r WHERE r.code=a.code)`).bind(id,row.status,row.final_status).first();
+ const cash=await latestCashReceipt(db,id);
  const {friend_gift_eligible,...publicOrder}=row;
  return {...publicOrder,bonus:bonus||null,friend_gift_pending:Boolean(friend_gift_eligible)&&row.status==='pending'&&!row.final_status,
-  price:await readBookingPrice(db,id),notes:await orderNotes(db,id),
-  wish_window:wishWindow(row.start_at,row.status,row.final_status),wish_proposals:await listWishProposals(db,id)};
+  cash_receipt:cash?{number:receiptNumber(cash.number)}:null,price:await readBookingPrice(db,id),notes:await orderNotes(db,id),
+  wish_window:wishWindow(row.start_at,row.status,row.final_status),wish_proposals:await listWishProposals(db,id),
+  visit_acknowledgement:row.status==='confirmed'&&row.final_status==='completed'?await readCustomerAcknowledgement(db,id):null};
 }
 async function orderNotes(db,id,ownerView=false){
  const rows=await db.prepare(`SELECT n.id,n.author,n.kind,COALESCE(p.body,r.body,n.body) AS body,n.created_at,
@@ -197,12 +201,25 @@ export async function customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send,lim
   const row=await portalOrder(env.DB,current.email,url.searchParams.get('id'));
   return row?reply({order:row}):fail('Заявка не найдена.',404);
  }
+ if(path==='/api/customer/cash-receipt/pdf'&&method==='GET'){
+  const id=url.searchParams.get('id');
+  if(!validId(id)||!await env.DB.prepare('SELECT 1'+bookingTables+' WHERE b.id=? AND '+owns).bind(id,current.email).first())
+   return fail('Квитанция не найдена.',404);
+  const receipt=await latestCashReceipt(env.DB,id);
+  return receipt?cashReceiptPdf(receipt,env,url.origin,id):fail('Квитанции ещё нет.',404);
+ }
  if(path==='/api/customer/order-price'&&method==='GET'){
   const id=url.searchParams.get('id');
   if(!validId(id)||!await env.DB.prepare('SELECT 1'+bookingTables+' WHERE b.id=? AND '+owns).bind(id,current.email).first())
    return fail('Заявка не найдена.',404);
   const price=await readBookingPrice(env.DB,id);
   return price?reply({price}):fail('Заявка не найдена.',404);
+ }
+ if(path==='/api/customer/acknowledge-visit'&&method==='POST'){
+  const data=await parse(req);
+  if(!validId(data?.id)||data?.acknowledged!==true)return fail('Подтвердите отметку о визите явно.');
+  const ack=await confirmCustomerAcknowledgement(env.DB,{id:data.id,email:current.email,bookingTables,owns});
+  return ack?reply({visit_acknowledgement:ack}):fail('Подтверждение доступно только по завершённому визиту из ваших заявок.',404);
  }
  if(path==='/api/customer/add-note'&&method==='POST'){
   const data=await parse(req);
