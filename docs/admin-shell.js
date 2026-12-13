@@ -3,6 +3,33 @@ export const orderFilterTitles={all:'Заказы',pending:'Ожидают со�
 export function bookingGroup(booking){
  return !booking.final_status&&['pending','confirmed'].includes(booking.status)?booking.status:'history';
 }
+// Keep the list scannable while preserving every existing action in the card body.
+export function bookingDisclosure(doc,booking,slotLabel,open=false){
+ const make=(tag,cls,label)=>{
+  const element=doc.createElement(tag);element.className=cls;
+  if(label!==undefined)element.textContent=label;
+  return element;
+ };
+ const card=make('details','record booking-disclosure');
+ card.dataset.bookingGroup=bookingGroup(booking);
+ card.open=open;
+ const summary=make('summary','booking-disclosure-heading');
+ const title=make('span','booking-disclosure-title');
+ title.append(make('strong','booking-disclosure-name',booking.name+' · '+booking.service),
+  make('span','booking-disclosure-time',slotLabel));
+ const badges=make('span','booking-header-status');
+ const state=booking.final_status?({completed:'Выполнено',cancelled:'Отменено'}[booking.final_status]||booking.final_status):
+  booking.deposit_status==='requested'?'Резерв · ожидает предоплату':booking.deposit_status==='paid'?'Предоплата получена':
+  ({pending:'Ожидает',confirmed:'Подтверждено',declined:'Отклонено'}[booking.status]||booking.status);
+ badges.append(make('span','pill '+booking.status,state));
+ appendBookingEmailStatus(badges,booking.portal_email_verified?'confirmed':booking.receipt_stage);
+ const marker=make('span','booking-disclosure-marker');
+ marker.setAttribute('aria-hidden','true');
+ summary.append(title,badges,marker);
+ const body=make('div','booking-disclosure-body');
+ card.append(summary,body);
+ return {card,body};
+}
 export function orderFilterFromHash(hash){
  const key=hash.replace(/^#/,'').split('/');
  return key[0]==='orders'&&Object.hasOwn(orderFilterTitles,key[1])?key[1]:'all';

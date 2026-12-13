@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {readFileSync} from 'node:fs';
-import {mountAdminNavigation,updateAdminOverview,pageTitles,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt} from '../docs/admin-shell.js';
+import {mountAdminNavigation,updateAdminOverview,pageTitles,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,bookingDisclosure} from '../docs/admin-shell.js';
 const html=readFileSync(new URL('../docs/admin.html',import.meta.url),'utf8');
 test('admin has one screen visible and preserves original tools and form values on navigation',()=>{
  const dom=new JSDOM(html,{url:'https://test.example/admin#orders'});
@@ -116,5 +116,43 @@ test('email confirmation sits beside the visit status and uses explicit red and 
  assert.equal(accepted.classList.contains('email-verified'),true);
  assert.equal(accepted.textContent,'Клиент подтвердил заявку по email');
  assert.deepEqual([...box.children].map(c=>c.textContent),['Ожидает','Клиент подтвердил заявку по email']);
+ dom.window.close();
+});
+
+
+test('holiday orders start collapsed, show the essential summary and keep actions inside',()=>{
+ const dom=new JSDOM(html,{url:'https://test.example/admin#orders'});
+ const d=dom.window.document;
+ const sample={name:'Илья',service:'Праздник дома',status:'confirmed',receipt_stage:'verify'};
+ const {card,body}=bookingDisclosure(d,sample,'30 декабря, 18:30—19:00');
+ const action=d.createElement('button');action.textContent='Подробности';body.append(action);
+ d.getElementById('bookingList').append(card);
+ assert.equal(card.tagName,'DETAILS');
+ assert.equal(card.hasAttribute('open'),false);
+ assert.equal(card.dataset.bookingGroup,'confirmed');
+ const summary=card.firstElementChild;
+ assert.equal(summary.tagName,'SUMMARY');
+ assert.match(summary.textContent,/Илья · Праздник дома/);
+ assert.match(summary.textContent,/30 декабря, 18:30—19:00/);
+ assert.match(summary.textContent,/Подтверждено/);
+ assert.match(summary.textContent,/Клиент ещё не подтвердил заявку по email/);
+ assert.equal(summary.querySelector('button'),null);
+ summary.click();
+ assert.equal(card.open,true);
+ assert.equal(body.firstChild,action);
+ assert.equal(bookingDisclosure(d,sample,'19:00',card.open).card.open,true);
+ summary.click();
+ assert.equal(card.open,false);
+ dom.window.close();
+});
+
+test('section heading, update buttons and status remain within the sticky region',()=>{
+ const dom=new JSDOM(html,{url:'https://test.example/admin#orders/confirmed'});
+ const d=dom.window.document;
+ mountAdminNavigation(d,dom.window);
+ for(const id of ['adminPageTitle','adminRefresh','adminUpdate','adminUpdateStatus'])assert.ok(d.getElementById(id).closest('.admin-workspace-sticky'));
+ assert.equal(d.getElementById('adminPageTitle').textContent,'Подтверждённые заказы');
+ assert.ok(d.getElementById('bookingList').closest('.admin-page'));
+ assert.equal(d.getElementById('bookingList').closest('.admin-workspace-sticky'),null);
  dom.window.close();
 });
