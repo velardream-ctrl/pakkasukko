@@ -286,3 +286,17 @@ CREATE TABLE IF NOT EXISTS portal_order_notes (
 CREATE INDEX IF NOT EXISTS portal_notes_by_booking ON portal_order_notes(booking_id,created_at,id);
 CREATE TRIGGER IF NOT EXISTS portal_note_append_only BEFORE UPDATE ON portal_order_notes
 BEGIN SELECT RAISE(ABORT,'portal note is append-only'); END;
+
+-- Preserve original notes and existing customer wishes. An edit appends a revision.
+CREATE TABLE IF NOT EXISTS portal_note_revisions (
+ version INTEGER PRIMARY KEY,
+ note_id TEXT NOT NULL REFERENCES portal_order_notes(id) ON DELETE CASCADE,
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 2000),
+ edited_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS portal_note_revisions_latest ON portal_note_revisions(note_id,version DESC);
+CREATE TRIGGER IF NOT EXISTS portal_note_revision_only_owner BEFORE INSERT ON portal_note_revisions
+WHEN NOT EXISTS(SELECT 1 FROM portal_order_notes WHERE id=NEW.note_id AND author='owner')
+BEGIN SELECT RAISE(ABORT,'only owner notes have revisions'); END;
+CREATE TRIGGER IF NOT EXISTS portal_note_revisions_append_only BEFORE UPDATE ON portal_note_revisions
+BEGIN SELECT RAISE(ABORT,'portal note revision is append-only'); END;

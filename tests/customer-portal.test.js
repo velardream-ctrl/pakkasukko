@@ -30,10 +30,10 @@ function fixture(){
  };
  const env={DB:db,SESSION_SECRET:'test-portal-secret'.repeat(4),ADMIN_PASSWORD:'test-only-password',OWNER_EMAIL:'santa@example.test',RESEND_API_KEY:'synthetic',FROM_EMAIL:'santa@example.test'};
  const origin='https://calendar.test';
- async function req(path,body,cookie='',ip='192.0.2.1'){
+ async function req(path,body,cookie='',ip='192.0.2.1',method=body===undefined?'GET':'POST',requestOrigin=origin){
   const pending=[];
-  const response=await worker.fetch(new Request(origin+'/api/'+path,{method:body===undefined?'GET':'POST',
-   headers:{Origin:origin,Cookie:cookie,'CF-Connecting-IP':ip},
+  const response=await worker.fetch(new Request(origin+'/api/'+path,{method,
+   headers:{Origin:requestOrigin,Cookie:cookie,'CF-Connecting-IP':ip},
    body:body===undefined?undefined:JSON.stringify(body)}),env,{waitUntil:job=>pending.push(job)});
   await Promise.all(pending);return response;
  }
@@ -42,7 +42,7 @@ function fixture(){
 const cookie=r=>r.headers.get('Set-Cookie')?.split(';')[0];
 const takeToken=mail=>mail.text.match(/\/my-orders#([a-f0-9]{64})/)?.[1];
 
-test('one-use sign-in isolates email identities and both authors append without edit',async()=>{
+test('one-use sign-in isolates email identities and owner can correct own notes without changing customer wishes',async()=>{
  const {sql,seed,req,env}=fixture();
  const a=seed({email:'Alice@example.test',minute:'00',verified:true,group:'server-group-a'});
  const sibling=seed({email:'alice@example.test',minute:'01',group:'server-group-a'});
@@ -86,6 +86,29 @@ test('one-use sign-in isolates email identities and both authors append without 
   assert.throws(()=>sql.exec("UPDATE portal_order_notes SET body='перезапись'"),/append-only/);
   const back=(await (await req('admin/bookings/customer-notes?id='+a,undefined,admin)).json()).notes;
   assert.equal(back.length,3);
+  const own=back.find(x=>x.kind==='update'), wish=back.find(x=>x.kind==='wish');
+  const edit={id:a,noteId:own.id,version:own.version,body:'Окончательное время согласуем по телефону.'};
+  const patch=(data,auth,requestOrigin)=>req('admin/bookings/customer-notes',data,auth,'192.0.2.1','PATCH',requestOrigin);
+  assert.equal((await patch(edit,alice)).status,401);
+  assert.equal((await patch(edit,admin,'https://different.test')).status,403);
+  assert.equal((await patch({...edit,id:b},admin)).status,404);
+  assert.equal((await patch({...edit,noteId:wish.id},admin)).status,404);
+  assert.equal((await patch({...edit,body:' '},admin)).status,400);
+  assert.equal((await patch({...edit,body:'А'.repeat(2001)},admin)).status,400);
+  const changed=await patch(edit,admin);
+  assert.equal(changed.status,200);
+  const saved=(await changed.json()).notes.find(x=>x.id===own.id);
+  assert.equal(saved.body,edit.body);assert.ok(saved.edited_at);assert.ok(saved.version>0);
+  assert.equal(saved.created_at,own.created_at);assert.equal(saved.kind,own.kind);
+  assert.equal((await patch({...edit,body:'Устаревший текст'},admin)).status,409);
+  const current=(await (await req('customer/order?id='+a,undefined,alice)).json()).order.notes;
+  assert.equal(current.length,3);assert.equal(current.find(x=>x.id===own.id).body,edit.body);
+  assert.equal(current.find(x=>x.id===wish.id).body,wish.body);
+  assert.equal(Object.hasOwn(current.find(x=>x.id===own.id),'version'),false);
+  assert.doesNotMatch(JSON.stringify(current),/Время согласуем ближе к дате/);
+  assert.equal(sql.prepare('SELECT body FROM portal_order_notes WHERE id=?').get(own.id).body,own.body);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM portal_note_revisions').get().n,1);
+  assert.throws(()=>sql.prepare("INSERT INTO portal_note_revisions(note_id,body,edited_at) VALUES(?, 'перезапись', '2026')").run(wish.id),/only owner notes/);
   await req('customer/logout',{},alice);
   assert.equal((await req('customer/orders',undefined,alice)).status,401);
  }finally{globalThis.fetch=old;}
@@ -131,5 +154,49 @@ test('on a phone-sized admin card, incoming wishes are shown safely and instruct
  const button=[...panel.querySelectorAll('button')].find(x=>x.textContent.includes('Вставить пример'));
  button.click();assert.match(panel.querySelector('textarea').value,/подарки/i);
  assert.ok(calls.every(call=>!call.payload));
+ dom.window.close();
+});
+
+test('owner can edit a saved addition inline; cancelling keeps it and customer text has no edit control',async()=>{
+ const dom=new JSDOM('<article></article>',{url:'https://calendar.test/admin'});
+ const article=dom.window.document.querySelector('article'),calls=[];
+ const id=crypto.randomUUID(),noteId=crypto.randomUUID();
+ const created=new Date().toISOString();
+ const entries=[
+  {id:noteId,author:'owner',kind:'update',body:'Ориентировочно 19:00',created_at:created,version:0},
+  {id:crypto.randomUUID(),author:'client',kind:'wish',body:'Разучили песенку!',created_at:created,version:0}
+ ];
+ let reject=true;
+ const panel=appendCustomerNotes(article,{id},async(path,method,payload)=>{
+  calls.push({path,method,payload});
+  if(method==='PATCH'){
+   if(reject){reject=false;throw new Error('Временно не удалось сохранить.');}
+   entries[0]={...entries[0],body:payload.body,version:1,edited_at:created};
+  }
+  return {notes:entries};
+ });
+ const click=(root,label)=>[...root.querySelectorAll('button')].find(x=>x.textContent===label).click();
+ const saved=()=>panel.querySelector('.customer-note-owner');
+ const editor=()=>saved().querySelector('form');
+ panel.open=true;panel.dispatchEvent(new dom.window.Event('toggle'));await Promise.resolve();
+ assert.equal(panel.querySelector('.customer-note-client button'),null);
+ click(saved(),'Редактировать');
+ assert.equal(editor().querySelector('textarea').value,'Ориентировочно 19:00');
+ editor().querySelector('textarea').value='Ориентировочно 18:30';
+ click(editor(),'Отмена');
+ assert.match(saved().textContent,/19:00/);
+ assert.equal(calls.length,1);
+ click(saved(),'Редактировать');
+ editor().querySelector('textarea').value='Ориентировочно 18:30';
+ click(editor(),'Сохранить изменения');await Promise.resolve();
+ assert.match(editor().textContent,/Временно не удалось сохранить/);
+ assert.equal(editor().querySelector('textarea').value,'Ориентировочно 18:30');
+ click(editor(),'Сохранить изменения');await Promise.resolve();
+ assert.equal(editor(),null);assert.match(saved().textContent,/Ориентировочно 18:30/);
+ assert.match(saved().textContent,/Изменено:/);
+ assert.doesNotMatch(saved().textContent,/19:00/);
+ assert.match(panel.textContent,/Клиент увидит новый текст/);
+ assert.match(panel.querySelector('.customer-note-client').textContent,/Разучили песенку/);
+ assert.deepEqual(calls.at(-1),{path:'/api/admin/bookings/customer-notes',method:'PATCH',payload:{id,noteId,version:0,body:'Ориентировочно 18:30'}});
  dom.window.close();
 });

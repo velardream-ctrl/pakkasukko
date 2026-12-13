@@ -136,9 +136,13 @@ async function portalOrder(db,email,id){
   AND NOT EXISTS(SELECT 1 FROM gift_redemptions r WHERE r.code=a.code)`).bind(id).first();
  return {...row,bonus:bonus||null,notes:await orderNotes(db,id)};
 }
-async function orderNotes(db,id){
- const rows=await db.prepare('SELECT id,author,kind,body,created_at FROM portal_order_notes WHERE booking_id=? ORDER BY created_at,id LIMIT 160').bind(id).all();
- return rows.results||[];
+async function orderNotes(db,id,ownerView=false){
+ const rows=await db.prepare(`SELECT n.id,n.author,n.kind,COALESCE(r.body,n.body) AS body,n.created_at,
+ r.edited_at,COALESCE(r.version,0) AS version
+ FROM portal_order_notes n LEFT JOIN portal_note_revisions r ON r.version=(
+ SELECT version FROM portal_note_revisions WHERE note_id=n.id ORDER BY version DESC LIMIT 1
+ ) WHERE n.booking_id=? ORDER BY n.created_at,n.id LIMIT 160`).bind(id).all();
+ return (rows.results||[]).map(({version,...note})=>ownerView?{...note,version}:note);
 }
 function readNote(value){
  const body=typeof value==='string'?value.trim():'';
@@ -198,13 +202,28 @@ export async function customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send,lim
 }
 
 export async function ownerPortalNotes(req,db,url,{parse,reply,fail}){
- const input=req.method==='POST'?await parse(req):null;
+ if(!['GET','POST','PATCH'].includes(req.method))return fail('Действие недоступно.',405);
+ const input=req.method==='GET'?null:await parse(req);
  const id=input?.id||url.searchParams.get('id');
  if(!validId(id)||!await db.prepare('SELECT 1 FROM bookings WHERE id=?').bind(id).first())return fail('Заявка не найдена.',404);
- if(req.method==='GET')return reply({notes:await orderNotes(db,id)});
+ if(req.method==='GET')return reply({notes:await orderNotes(db,id,true)});
+ if(req.method==='PATCH'){
+  const {noteId,version}=input||{};
+  const body=readNote(input?.body);
+  if(!validId(noteId)||!Number.isSafeInteger(version)||version<0||!body)return fail('Напишите текст дополнения (до 2000 символов).');
+  const result=await db.prepare(`INSERT INTO portal_note_revisions(note_id,body,edited_at)
+   SELECT n.id,?,? FROM portal_order_notes n WHERE n.id=? AND n.booking_id=? AND n.author='owner'
+   AND COALESCE((SELECT MAX(version) FROM portal_note_revisions WHERE note_id=n.id),0)=?`)
+   .bind(body,new Date().toISOString(),noteId,id,version).run();
+  if(!result.meta.changes){
+   const note=await db.prepare("SELECT 1 FROM portal_order_notes WHERE id=? AND booking_id=? AND author='owner'").bind(noteId,id).first();
+   return note?fail('Запись уже изменилась в другом окне. Скопируйте свой текст, отмените правку и обновите переписку.',409):fail('Дополнение не найдено.',404);
+  }
+  return reply({notes:await orderNotes(db,id,true)});
+ }
  const kind=input?.kind;
  const body=readNote(input?.body);
  if(!['update','meeting'].includes(kind)||!body)return fail('Выберите тип дополнения и напишите текст (до 2000 символов).');
  if(!await newNote(db,id,'owner',kind,body))return fail('Достигнут лимит дополнений для заявки.',409);
- return reply({notes:await orderNotes(db,id)},201);
+ return reply({notes:await orderNotes(db,id,true)},201);
 }

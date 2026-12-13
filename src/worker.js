@@ -544,9 +544,9 @@ export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
  try{
   if(url.pathname.startsWith('/api/')){
-    if(!['GET','POST'].includes(req.method))return fail('Метод не разрешён.',405);
+    if(!['GET','POST'].includes(req.method)&&!(req.method==='PATCH'&&url.pathname==='/api/admin/bookings/customer-notes'))return fail('Метод не разрешён.',405);
     const origin=req.headers.get('Origin');
-    if(req.method==='POST'&&origin!==url.origin&&url.pathname!=='/api/stripe/webhook'&&url.pathname!=='/api/mail/resend-inbound')return fail('Недопустимый источник запроса.',403);
+    if(['POST','PATCH'].includes(req.method)&&origin!==url.origin&&url.pathname!=='/api/stripe/webhook'&&url.pathname!=='/api/mail/resend-inbound')return fail('Недопустимый источник запроса.',403);
     if(url.pathname==='/api/calendar/live'&&req.method==='GET')return connectCalendar(req,env);
     const response=await api(req,env,ctx,url);
     if(req.method==='POST'&&response.status>=200&&response.status<400&&calendarMutation(url.pathname)){
