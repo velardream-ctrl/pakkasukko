@@ -483,3 +483,21 @@ test('notification opens only its own order, never the active account list on un
   assert.match(w.document.getElementById('status').textContent,/email из этой заявки/);
  }finally{w.close();}
 });
+
+test('owner sees Helsinki activity directly below the client section heading',async()=>{
+ const dom=new JSDOM('<article></article>',{url:'https://calendar.test/admin'});
+ const card=dom.window.document.querySelector('article');
+ try{
+  const request=async()=>({notes:[],wishProposals:[],activity:{signed_in_at:'2026-12-13T17:17:00Z',opened_at:'2026-12-13T17:18:00Z'}});
+  const panel=appendCustomerNotes(card,{id:crypto.randomUUID()},request);
+  panel.open=true;
+  const refresh=[...panel.querySelectorAll('button')].find(x=>x.textContent==='Обновить переписку');
+  await refresh.onclick();
+  const badge=panel.querySelector('summary').nextElementSibling;
+  assert.ok(badge.classList.contains('customer-activity-banner'));
+  assert.equal(badge.hidden,false);assert.equal(badge.getAttribute('role'),'status');
+  assert.match(badge.textContent,/Последний вход: 13\.12\.2026, 19:17/);
+  assert.match(badge.textContent,/Открытие этой заявки: 13\.12\.2026, 19:18/);
+  assert.match(badge.textContent,/Время Финляндии/);
+ }finally{dom.window.close();}
+});
