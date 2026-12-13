@@ -81,6 +81,9 @@ export async function billing(req,env,path,reply){
      const bytes=await makePDF(doc,'TEST',env,url.origin);
      return new Response(bytes,{headers:{'Content-Type':'application/pdf','Content-Disposition':'inline; filename="Pakkasukko-TEST.pdf"','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
    }
+   // The stored invoice is the source of truth for IBAN, balance and due date.
+   // Preview/cash documents and previously issued invoices never acquire codes.
+   if(doc.remaining>0)doc.finalBankPayment=true;
    await db.prepare("INSERT INTO invoices(booking_id,document) SELECT ?,? WHERE EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.id=? AND b.status='confirmed' AND COALESCE(d.final_status,'')!='cancelled' AND COALESCE((SELECT total_cents FROM booking_price_overrides WHERE booking_id=b.id),-1)=? AND NOT EXISTS(SELECT 1 FROM cash_receipts WHERE booking_id=b.id)) ON CONFLICT(booking_id) DO NOTHING").bind(id,JSON.stringify(doc),id,b.override_cents??-1).run();
    invoice=await db.prepare('SELECT number FROM invoices WHERE booking_id=?').bind(id).first();
    return invoice?reply({number:invoice.number}):fail('Заказ отменён или сумма изменилась. Обновите заявку.',409);

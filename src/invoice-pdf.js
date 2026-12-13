@@ -1,4 +1,5 @@
 import {paymentData} from './bank-payment.js';
+import {bankBarcodeBars} from './bank-barcode.js';
 import {PDFDocument,rgb} from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 export function base64(bytes){
@@ -55,8 +56,28 @@ export async function makePDF(d,number,env,origin){
  if(d.advanceRefund)line('Palautettava liikamaksu / Возврат переплаты: '+money(d.advanceRefund));
  line('Maksettava / К оплате: '+money(d.advance?d.total:d.remaining??d.total),17);
  line('Eräpäivä / Оплатить до: '+d.due);line('IBAN: '+p.iban);if(p.bic)line('BIC / SWIFT: '+p.bic);const bank=paymentData(d,number);
- if(bank){line('Saajan nimi / Получатель: '+bank.name);line('Viitenumero: '+bank.reference);line('Virtuaaliviivakoodi: '+bank.barcode,10);if(d.holdUntil)line('Резерв до '+d.holdUntil.replace('T',' ')+' (Europe/Helsinki)');const matrix=(await import('./bank-qr.js')).qrMatrix(bank.payload);if(y<190){page=pdf.addPage([595,842]);y=790;}const cell=3,side=(matrix.length+8)*cell;page.drawRectangle({x:46,y:y-side,width:side,height:side,color:rgb(1,1,1)});for(let r=0;r<matrix.length;r++)for(let c=0;c<matrix.length;c++)if(matrix[r][c])page.drawRectangle({x:46+(c+4)*cell,y:y-(r+5)*cell,width:cell,height:cell,color:rgb(0,0,0)});y-=side+12;}
- else if(!d.preview)line('Viesti / Сообщение к платежу: Lasku '+number);
+ if(bank){
+  line('Saajan nimi / Получатель: '+bank.name);line('Viitenumero: '+bank.reference);line('Virtuaaliviivakoodi: '+bank.barcode,10);
+  if(bank.type==='final'){
+   if(y<122){page=pdf.addPage([595,842]);y=790;}
+   y-=10;
+   // A centered 105 mm × 12 mm Code 128C symbol with 20 mm white zones.
+   const mm=72/25.4,width=105*mm,height=12*mm,quiet=20*mm,left=(595-width)/2;
+   const {bars,modules}=bankBarcodeBars(bank.barcode);
+   page.drawRectangle({x:left-quiet,y:y-height-4,width:width+quiet*2,height:height+8,color:rgb(1,1,1)});
+   for(const [x,w] of bars)page.drawRectangle({x:left+x*width/modules,y:y-height,width:w*width/modules,height,color:rgb(0,0,0)});
+   y-=height+8;
+  }else{
+   if(d.holdUntil)line('Резерв до '+d.holdUntil.replace('T',' ')+' (Europe/Helsinki)');
+   const matrix=(await import('./bank-qr.js')).qrMatrix(bank.payload);
+   if(y<190){page=pdf.addPage([595,842]);y=790;}
+   const cell=3,side=(matrix.length+8)*cell;
+   page.drawRectangle({x:46,y:y-side,width:side,height:side,color:rgb(1,1,1)});
+   for(let r=0;r<matrix.length;r++)for(let c=0;c<matrix.length;c++)if(matrix[r][c])page.drawRectangle({x:46+(c+4)*cell,y:y-(r+5)*cell,width:cell,height:cell,color:rgb(0,0,0)});
+   y-=side+12;
+  }
+ }else if(!d.preview)line('Viesti / Сообщение к платежу: Lasku '+number);
+ else if(!d.advance)line('Штрихкод появится на выпущенном счёте с финским IBAN и суммой к оплате.',10);
  if(d.preview)for(const p of pdf.getPages())p.drawText('TESTI — EI MAKSETTAVAKSI / ТЕСТ — НЕ ОПЛАЧИВАТЬ',{x:46,y:25,size:10,font,color:rgb(.65,.1,.1)});
  return pdf.save();
 }
