@@ -28,6 +28,7 @@ test('only the owner can see which customer referred a newly received holiday or
  seed(3,ordinary,'Обычный сертификат','ordinary@example.test','Kitee','Тестовый 4','pending');
  sql.prepare('INSERT INTO portal_original_times(booking_id,requested_start,requested_end) VALUES(?,?,?)').run(donor,'2099-12-19T13:00','2099-12-19T13:30');
  sql.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) VALUES(?,'confirmed','home',0)").run(recipient);
+ sql.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) VALUES(?,'confirmed','home',0)").run(donor);
  const issued=await issueBookingBonus(db,donor);
  const env={DB:db,SESSION_SECRET:'test-referral-secret'.repeat(4),ADMIN_PASSWORD:'test-only-password',OWNER_EMAIL:'santa@example.test',RESEND_API_KEY:'synthetic',FROM_EMAIL:'santa@example.test'};
  const origin='https://calendar.test';
@@ -41,7 +42,10 @@ test('only the owner can see which customer referred a newly received holiday or
  const privacyPattern=/Тестовый рекомендатель|Лесная улица|donor@example.test/;
  const check=await req('gift-code',{code:issued.code});
  assert.equal(check.status,200);assert.doesNotMatch(await check.text(),privacyPattern);
- sql.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').run(issued.code,recipient,'2026-12-13');
+ const redeemedAt='2026-12-13T16:38:24.020Z';
+ sql.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').run(issued.code,recipient,redeemedAt);
+ assert.notEqual((await req('gift-code',{code:issued.code})).status,200);
+ assert.throws(()=>sql.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').run(issued.code,ordinary,redeemedAt),/UNIQUE constraint/);
  sql.prepare("INSERT INTO gift_codes VALUES(?,'certificate',500,'gifted',NULL,'2026')").run('PK-TEST-CERTIFICATE');
  sql.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').run('PK-TEST-CERTIFICATE',ordinary,'2026-12-13');
  assert.equal((await req('admin/dashboard')).status,401);
@@ -70,6 +74,20 @@ test('only the owner can see which customer referred a newly received holiday or
   const visibleOrder=await req('customer/order?id='+recipient,undefined,client);
   assert.equal(visibleOrder.status,200);assert.doesNotMatch(await visibleOrder.text(),privacyPattern);
   assert.equal((await req('customer/order?id='+donor,undefined,client)).status,404);
+  assert.equal((await req('customer/order-price?id='+donor,undefined,client)).status,404);
+  await req('customer/request-link',{email:'donor@example.test'});
+  const donorToken=mail.at(-1).text.match(/\/my-orders#([a-f0-9]{64})/)?.[1];assert.ok(donorToken);
+  const ownSession=await req('customer/redeem',{token:donorToken});
+  const ownerCookie=ownSession.headers.get('Set-Cookie').split(';')[0];
+  const ownOrder=(await (await req('customer/order?id='+donor,undefined,ownerCookie)).json()).order;
+  assert.equal(ownOrder.bonus,null);
+  assert.equal(ownOrder.bonus_used_at,redeemedAt);
+  assert.equal(ownOrder.friend_gift_pending,false);
+  const refresh=(await (await req('customer/order-price?id='+donor,undefined,ownerCookie)).json());
+  assert.equal(refresh.bonus,null);
+  assert.equal(refresh.bonus_used_at,redeemedAt);
+  assert.doesNotMatch(JSON.stringify(ownOrder),new RegExp(issued.code));
+  assert.doesNotMatch(JSON.stringify(ownOrder),/recipient@example.test|Тестовый получатель/);
  }finally{globalThis.fetch=previous;}
  sql.prepare("INSERT INTO booking_details(booking_id,final_status) VALUES(?,'cancelled')").run(recipient);
  const released=(await (await req('admin/dashboard',undefined,admin)).json()).bookings.find(b=>b.id===recipient);
