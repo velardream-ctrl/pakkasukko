@@ -83,35 +83,45 @@ export function appendCustomerNotes(card,booking,request){
    item.append(make('strong',(entry.target_note_id?'Правка к пожеланию':'Новое пожелание')+' · '+state,entry.status==='pending'?'customer-wish-pending':undefined));
    const stamp=new Date(entry.reviewed_at||entry.created_at);
    if(!Number.isNaN(+stamp))item.append(make('small',time.format(stamp)));
-   if(entry.status==='pending'){
+   if(entry.status==='pending'||entry.can_correct){
     const previous=notes.find(x=>x.id===entry.target_note_id&&x.author==='client');
     if(previous)item.append(make('small','Текущий согласованный текст'),make('p',previous.body));
     item.append(make('small',previous?'Предложенный текст':'Пожелание клиента'));
    }
    item.append(make('p',entry.body));
-   if(entry.status==='pending'){
+   if(entry.status==='pending'||entry.can_correct){
     const actions=make('div',undefined,'customer-note-actions');
-    const approve=make('button','Прочитал и согласовал','confirm'),decline=make('button','Не согласовать');
-    approve.type=decline.type='button';
+    const correcting=entry.status==='declined';
+    const approve=make('button',correcting?'Исправить отказ и согласовать':'Прочитал и согласовал','confirm');
+    approve.type='button';
     const result=make('p','','status');result.setAttribute('role','status');
     async function decide(decision){
      if(editing||reviewing||load.disabled||publish.disabled)return;
+     if(correcting&&!doc.defaultView.confirm('Исправить отказ и согласовать именно этот текст клиента?'))return;
      reviewing=true;
      const controls=[...panel.querySelectorAll('button:not(:disabled)')];
      for(const button of controls)button.disabled=true;
      result.textContent='Сохраняем решение…';
      try{
-      const data=await request('/api/admin/bookings/customer-notes','POST',{id:booking.id,action:'review-wish',proposalId:entry.id,decision});
+      const payload=correcting?{id:booking.id,action:'correct-declined-wish',proposalId:entry.id}:
+       {id:booking.id,action:'review-wish',proposalId:entry.id,decision};
+      const data=await request('/api/admin/bookings/customer-notes','POST',payload);
       renderNotes(data.notes,data.wishProposals);
-      feedback.textContent=decision==='approved'?'Пожелание согласовано.':'Клиент увидит, что пожелание не согласовано.';
+      feedback.textContent=correcting?'Отказ исправлен. Пожелание согласовано.':
+       decision==='approved'?'Пожелание согласовано.':'Клиент увидит, что пожелание не согласовано.';
       feedback.tabIndex=-1;feedback.focus();
      }catch(error){result.textContent=error.message;}finally{
       reviewing=false;
       for(const button of controls)button.disabled=false;
      }
     }
-    approve.onclick=()=>decide('approved');decline.onclick=()=>decide('declined');
-    actions.append(approve,decline);item.append(actions,result);
+    approve.onclick=()=>decide('approved');
+    actions.append(approve);
+    if(!correcting){
+     const decline=make('button','Не согласовать');decline.type='button';
+     decline.onclick=()=>decide('declined');actions.append(decline);
+    }
+    item.append(actions,result);
    }
    proposalsFeed.append(item);
   }

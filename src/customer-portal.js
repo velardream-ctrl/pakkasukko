@@ -2,7 +2,7 @@ import {confirmCustomerAcknowledgement,readCustomerAcknowledgement} from './cust
 import {latestCashReceipt,cashReceiptPdf,receiptNumber} from './cash-receipts.js';
 import {readBookingPrice} from './customer-price.js';
 import {siteUrl} from './request-email.js';
-import {listWishProposals,reviewWishProposal,submitWishProposal,wishWindow} from './customer-wishes.js';
+import {correctDeclinedWish,listWishProposals,reviewWishProposal,submitWishProposal,wishWindow} from './customer-wishes.js';
 
 const linkAge=15*60*1000, inviteAge=48*60*60*1000, sessionAge=7*24*60*60*1000;
 const hex=bytes=>Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
@@ -243,8 +243,14 @@ export async function ownerPortalNotes(req,db,url,{parse,reply,fail}){
  const input=req.method==='GET'?null:await parse(req);
  const id=input?.id||url.searchParams.get('id');
  if(!validId(id)||!await db.prepare('SELECT 1 FROM bookings WHERE id=?').bind(id).first())return fail('Заявка не найдена.',404);
- const response=async()=>({notes:await orderNotes(db,id,true),wishProposals:await listWishProposals(db,id)});
+ const response=async()=>({notes:await orderNotes(db,id,true),wishProposals:await listWishProposals(db,id,true)});
  if(req.method==='GET')return reply(await response());
+ if(req.method==='POST'&&input?.action==='correct-declined-wish'){
+  if(!validId(input.proposalId))return fail('Выберите отклонённое пожелание.');
+  if(!await correctDeclinedWish(db,id,input.proposalId))
+   return fail('Отказ уже исправлен, есть более новая правка или заявка закрыта. Обновите переписку.',409);
+  return reply(await response());
+ }
  if(req.method==='POST'&&input?.action==='review-wish'){
   const {proposalId,decision}=input;
   if(!validId(proposalId)||!['approved','declined'].includes(decision))return fail('Выберите решение по пожеланию.');

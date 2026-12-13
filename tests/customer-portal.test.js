@@ -144,7 +144,22 @@ test('one-use sign-in isolates email identities and owner can correct own notes 
   snapshot=await get();
   assert.equal(snapshot.notes.find(x=>x.id===wish.id).body,wish.body);
   assert.equal(snapshot.wish_proposals.find(x=>x.id===pending.id).status,'declined');
+  const correct=(proposalId,auth=admin,id=a)=>req('admin/bookings/customer-notes',{id,action:'correct-declined-wish',proposalId},auth);
+  assert.equal((await correct(pending.id,alice)).status,401);
+  assert.equal((await correct(pending.id,admin,b)).status,409);
+  assert.equal((await decide(pending.id,'approved')).status,409,'stale review buttons cannot correct a refusal');
+  const corrected=await correct(pending.id);
+  assert.equal(corrected.status,200);
+  assert.equal((await corrected.json()).notes.find(x=>x.id===wish.id).body,'Новый стих: про снег.');
+  assert.equal((await get()).wish_proposals.find(x=>x.id===pending.id).status,'approved');
+  assert.equal((await correct(pending.id)).status,409,'repeated correction cannot create a duplicate');
+  assert.ok(sql.prepare('SELECT declined_at,corrected_at FROM portal_wish_review_corrections WHERE proposal_id=?').get(pending.id).declined_at);
+
+  assert.equal((await req('customer/add-note',{id:a,noteId:wish.id,body:'Устаревшая правка.'},alice)).status,201);
+  const stale=(await get()).wish_proposals.find(x=>x.status==='pending');
+  assert.equal((await decide(stale.id,'declined')).status,200);
   assert.equal((await req('customer/add-note',{id:a,noteId:wish.id,body:'Песня про зиму.'},alice)).status,201);
+  assert.equal((await correct(stale.id)).status,409,'never apply a revision that the client has superseded');
   const accepted=(await get()).wish_proposals.find(x=>x.status==='pending');
   assert.equal((await decide(accepted.id,'approved')).status,200);
   snapshot=await get();
@@ -152,6 +167,15 @@ test('one-use sign-in isolates email identities and owner can correct own notes 
   assert.equal(sql.prepare('SELECT body FROM portal_order_notes WHERE id=?').get(wish.id).body,wish.body);
   assert.equal(snapshot.message,'Ребёнок, 8 лет\nПесня про ёлочку.');
   assert.equal(snapshot.start_at,'2099-12-30T18:00');
+  assert.equal((await req('customer/add-note',{id:a,body:'Оригинальная новая просьба.'},alice)).status,201);
+  const fresh=(await get()).wish_proposals.find(x=>x.status==='pending');
+  assert.equal((await decide(fresh.id,'declined')).status,200);
+  sql.prepare("UPDATE booking_details SET final_status='cancelled' WHERE booking_id=?").run(a);
+  assert.equal((await correct(fresh.id)).status,409,'closed orders are unchanged');
+  sql.prepare('UPDATE booking_details SET final_status=NULL WHERE booking_id=?').run(a);
+  assert.equal((await correct(fresh.id)).status,200);
+  assert.equal((await correct(fresh.id)).status,409);
+  assert.equal((await get()).notes.filter(x=>x.id===fresh.id).length,1);
   const currentDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   sql.prepare("UPDATE slots SET start_at=?,end_at=? WHERE id=(SELECT slot_id FROM bookings WHERE id=?)").run(currentDay+'T18:00',currentDay+'T18:30',a);
   snapshot=await get();
@@ -281,4 +305,33 @@ test('owner sees pending wish count immediately and compares current vs proposed
  assert.match(panel.querySelector('.customer-wish-list').textContent,/Согласовано/);
  assert.match(panel.querySelector('.customer-note-feed').textContent,/Предложенный вариант/);
  dom.window.close();
+});
+
+
+test('declined wishes can be explicitly corrected in the admin card',async()=>{
+ const dom=new JSDOM('<article></article>',{url:'https://calendar.test/admin'});
+ try{
+  const {document,Event}=dom.window;
+  const id=crypto.randomUUID(),proposalId=crypto.randomUUID();
+  const proposal={id:proposalId,status:'declined',can_correct:1,body:'Просьба клиента',created_at:new Date().toISOString()};
+  const stale={...proposal,id:crypto.randomUUID(),can_correct:0,body:'Устаревший текст'};
+  const calls=[];
+  const panel=appendCustomerNotes(document.querySelector('article'),{id},async(path,method,payload)=>{
+   if(!payload)return {notes:[],wishProposals:[proposal,stale]};
+   calls.push(payload);
+   return {notes:[{id:proposalId,author:'client',kind:'wish',body:proposal.body,created_at:proposal.created_at}],
+    wishProposals:[{...proposal,status:'approved',can_correct:0},stale]};
+  });
+  const button=()=>[...panel.querySelectorAll('button')].filter(x=>x.textContent==='Исправить отказ и согласовать');
+  panel.open=true;panel.dispatchEvent(new Event('toggle'));await Promise.resolve();
+  assert.equal(button().length,1);
+  dom.window.confirm=()=>false;
+  button()[0].click();await Promise.resolve();
+  assert.equal(calls.length,0);
+  dom.window.confirm=()=>true;
+  button()[0].click();await Promise.resolve();
+  assert.deepEqual(calls,[{id,action:'correct-declined-wish',proposalId}]);
+  assert.match(panel.querySelector('.customer-wish-list article').textContent,/Согласовано/);
+  assert.equal(button().length,0);
+ }finally{dom.window.close();}
 });
