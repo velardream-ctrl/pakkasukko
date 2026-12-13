@@ -31,7 +31,7 @@ export function applyOrderFilter(doc,filter){
  return visible;
 }
 export function messageFilterFromHash(hash){
- const match=/^#messages\/(unread|read)$/.exec(hash);return match?match[1]:'all';
+ const match=/^#messages\/(inbox|unread|read|sent|spam|trash)$/.exec(hash);return match?match[1]:'all';
 }
 export function applyMessageFilter(doc,filter){
  let visible=0;
@@ -50,7 +50,7 @@ export function mountAdminNavigation(doc,win){
  function route(){
   let key=win.location.hash.slice(1);
   if(/^orders\/(pending|confirmed|history|all)$/.test(key))return 'orders';
-  if(/^messages\/(unread|read)$/.test(key))return 'messages';
+  if(/^messages\/(inbox|unread|read|sent|spam|trash)$/.test(key))return 'messages';
   if(!Object.hasOwn(pageTitles,key)){
    const old=doc.getElementById(key);
    key=old?.closest('[data-admin-page]')?.dataset.adminPage||'overview';
@@ -79,7 +79,7 @@ export function updateAdminOverview(doc,state){
  const used=new Set(active.map(b=>b.slot_id));
  const localNow=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).replace(' ','T');
  const orders=active.concat(state.videoOrders||[]);
- const values={pending:orders.filter(b=>b.status==='pending').length,confirmed:orders.filter(b=>b.status==='confirmed').length,free:slots.filter(s=>s.status==='open'&&!used.has(s.id)&&s.start_at>localNow).length,unread:messages.filter(m=>m.status==='unread').length};
+ const values={pending:orders.filter(b=>b.status==='pending').length,confirmed:orders.filter(b=>b.status==='confirmed').length,free:slots.filter(s=>s.status==='open'&&!used.has(s.id)&&s.start_at>localNow).length,unread:state.unreadMessages??messages.filter(m=>m.status==='unread').length};
  for(const [key,value] of Object.entries(values)){const node=doc.getElementById('metric-'+key);if(node)node.textContent=String(value);}
  for(const badge of doc.querySelectorAll('[data-admin-count]')){const value=badge.dataset.adminCount==='orders'?values.pending:values.unread;badge.hidden=!value;badge.textContent=String(value);}
  return values;

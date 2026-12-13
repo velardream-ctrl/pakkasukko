@@ -1,4 +1,5 @@
 import {receiveMail} from './inbound-mail.js';
+import {listMailbox,mailDetail,mailAction,markAllRead,unreadCount,saveSent,mailFiles} from './mailbox.js';
 import {requestEmail,siteUrl} from './request-email.js';
 import {dispatchReceipt,receiptStatusSql} from './booking-receipt-mail.js';
 import {readPublicReviews,reviewsAdmin} from './reviews.js';
@@ -344,7 +345,9 @@ async function api(req,env,ctx,url){
    }
    try{
     await sendEmail(env,email,subject,message,url.origin,{required:true});
-    return reply({ok:true});
+    try{await saveSent(env.DB,{to:email,subject,message,from:env.FROM_EMAIL});}
+    catch{console.warn('Pakkasukko sent letter history write failed');return reply({ok:true,saved:false});}
+    return reply({ok:true,saved:true});
    }catch(e){return fail(e.message,502);}
  }
  if(path==='/api/admin/editor')return await editorAPI(req,env,path,reply);
@@ -405,8 +408,8 @@ async function api(req,env,ctx,url){
  }
  if(path==='/api/admin/dashboard'&&method==='GET'){
    await expireBankHolds(env.DB);
-   const [slots,bookings,messages]=await Promise.all([env.DB.prepare('SELECT * FROM slots ORDER BY start_at LIMIT 1000').all(),env.DB.prepare('SELECT b.*,'+receiptStatusSql()+' AS receipt_mail,'+receiptStatusSql(true)+' AS receipt_preview,mail.stage AS receipt_stage,q.summary AS quote_summary,q.snapshot AS quote_snapshot,t.share,t.participants,i.number AS invoice_number,i.sent_at,p.number AS deposit_number,p.amount AS deposit_amount,p.refunded_amount AS deposit_refunded,p.status AS deposit_status,p.sent_at AS deposit_sent,p.due_date AS deposit_due,p.bank_note AS deposit_note,(SELECT COUNT(*) FROM stripe_checkouts c WHERE c.booking_id=b.id AND c.status=\'paid\') AS stripe_paid,s.start_at,s.end_at,d.price,d.notes,d.final_status,g.guest_count,g.guest_names,g.program_notes FROM bookings b LEFT JOIN booking_receipt_mail mail ON mail.booking_id=b.id AND mail.stage=(SELECT m.stage FROM booking_receipt_mail m WHERE m.booking_id=b.id ORDER BY m.stage=\'confirmed\' DESC LIMIT 1) JOIN slots s ON s.id=b.slot_id LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN booking_program g ON g.booking_id=b.id LEFT JOIN booking_quotes q ON q.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id LEFT JOIN invoices i ON i.booking_id=b.id LEFT JOIN prepayment_requests p ON p.booking_id=b.id ORDER BY s.start_at,b.created_at LIMIT 1000').all(),env.DB.prepare('SELECT * FROM messages ORDER BY created_at DESC LIMIT 500').all()]);
-   return reply({fares:await fareSettings(env),slots:slots.results||[],bookings:bookings.results||[],messages:messages.results||[],content:await getContent(env)});
+   const [slots,bookings,unreadMessages]=await Promise.all([env.DB.prepare('SELECT * FROM slots ORDER BY start_at LIMIT 1000').all(),env.DB.prepare('SELECT b.*,'+receiptStatusSql()+' AS receipt_mail,'+receiptStatusSql(true)+' AS receipt_preview,mail.stage AS receipt_stage,q.summary AS quote_summary,q.snapshot AS quote_snapshot,t.share,t.participants,i.number AS invoice_number,i.sent_at,p.number AS deposit_number,p.amount AS deposit_amount,p.refunded_amount AS deposit_refunded,p.status AS deposit_status,p.sent_at AS deposit_sent,p.due_date AS deposit_due,p.bank_note AS deposit_note,(SELECT COUNT(*) FROM stripe_checkouts c WHERE c.booking_id=b.id AND c.status=\'paid\') AS stripe_paid,s.start_at,s.end_at,d.price,d.notes,d.final_status,g.guest_count,g.guest_names,g.program_notes FROM bookings b LEFT JOIN booking_receipt_mail mail ON mail.booking_id=b.id AND mail.stage=(SELECT m.stage FROM booking_receipt_mail m WHERE m.booking_id=b.id ORDER BY m.stage=\'confirmed\' DESC LIMIT 1) JOIN slots s ON s.id=b.slot_id LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN booking_program g ON g.booking_id=b.id LEFT JOIN booking_quotes q ON q.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id LEFT JOIN invoices i ON i.booking_id=b.id LEFT JOIN prepayment_requests p ON p.booking_id=b.id ORDER BY s.start_at,b.created_at LIMIT 1000').all(),unreadCount(env.DB)]);
+   return reply({fares:await fareSettings(env),slots:slots.results||[],bookings:bookings.results||[],unreadMessages,content:await getContent(env)});
  }
  if(path==='/api/admin/content'&&method==='POST'){const value=normalizeContent(await parse(req));await env.DB.prepare("INSERT INTO content(key,value) VALUES('site',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(value)).run();return reply({ok:true,content:value});}
  if(path==='/api/admin/slots/december-2026'&&method==='POST')return reply(await applyDecember2026(env.DB,fiNow(),now()));
@@ -482,13 +485,29 @@ async function api(req,env,ctx,url){
    ]);}catch{return fail('Длительность пересекается с другим интервалом.',409);}
    return reply({ok:true});
  }
- if(path==='/api/admin/messages/delete'&&method==='POST'){
-   const b=await parse(req),id=clean(b?.id,80);
-   if(!id)return fail('Выберите сообщение.');
-   const r=await env.DB.prepare('DELETE FROM messages WHERE id=?').bind(id).run();
-   return r.meta.changes?reply({ok:true}):fail('Сообщение уже удалено или не найдено.',404);
+ if(path==='/api/admin/messages/list'&&method==='GET'){
+  return reply(await listMailbox(env.DB,url.searchParams.get('folder'),url.searchParams.get('page')));
  }
- if(path==='/api/admin/messages/read'&&method==='POST'){const b=await parse(req);await env.DB.prepare("UPDATE messages SET status='read' WHERE id=?").bind(clean(b.id,80)).run();return reply({ok:true});}
+ if(path==='/api/admin/messages/open'&&method==='POST'){
+  const b=await parse(req);
+  const message=await mailDetail(env.DB,b?.id,{markRead:true});
+  return message?reply({message,unread:await unreadCount(env.DB)}):fail('Письмо не найдено.',404);
+ }
+ if(path==='/api/admin/messages/all-read'&&method==='POST'){
+  await markAllRead(env.DB);return reply({ok:true});
+ }
+ if(path==='/api/admin/messages/action'&&method==='POST'){
+  const b=await parse(req);
+  return await mailAction(env.DB,b?.id,b?.action)?reply({ok:true}):fail('Действие недоступно для этого письма.',409);
+ }
+ if(path==='/api/admin/messages/files'&&method==='GET'){
+  return mailFiles(env,url.searchParams.get('id'),url.searchParams.get('attachment'),reply,fail);
+ }
+ // Older admin tabs can still mark mail read, but cannot permanently delete it.
+ if(['/api/admin/messages/delete','/api/admin/messages/read'].includes(path)&&method==='POST'){
+  const b=await parse(req);
+  return await mailAction(env.DB,b?.id,path.endsWith('/delete')?'trash':'read')?reply({ok:true}):fail('Действие недоступно для этого письма.',409);
+ }
  if(path==='/api/admin/schedule.csv'&&method==='GET'){const r=await env.DB.prepare('SELECT start_at,end_at,status,note FROM slots ORDER BY start_at').all();return csv(r.results,['start_at','end_at','status','note'],'pakkasukko-schedule.csv');}
  if(path==='/api/admin/export'&&method==='GET'){const keys=['start_at','end_at','service','name','phone','email','city','address','message','price','quote_summary','notes','guest_count','guest_names','program_notes','status','created_at'];const r=await env.DB.prepare('SELECT s.start_at,s.end_at,b.service,b.name,b.phone,b.email,b.city,b.address,b.message,d.price,q.summary AS quote_summary,d.notes,g.guest_count,g.guest_names,g.program_notes,COALESCE(d.final_status,b.status) status,b.created_at FROM bookings b JOIN slots s ON s.id=b.slot_id LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN booking_quotes q ON q.booking_id=b.id LEFT JOIN booking_program g ON g.booking_id=b.id ORDER BY s.start_at').all();return csv(r.results||[],keys,'pakkasukko-bookings.csv');}
  if(path==='/api/admin/export-messages'&&method==='GET'){const keys=['created_at','name','contact','message','status'];const r=await env.DB.prepare('SELECT created_at,name,contact,message,status FROM messages ORDER BY created_at DESC').all();return csv(r.results||[],keys,'pakkasukko-messages.csv');}
