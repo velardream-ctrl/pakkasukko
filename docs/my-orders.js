@@ -64,16 +64,26 @@ async function showList(){
   if(error.status===401){say(status);authScreen();}else say(status,error.message,true);
  }
 }
-function noteCard(note,windowInfo=null,pending=false){
- const header=note.kind==='meeting'?'Дед Мороз · инструкция по встрече':note.author==='owner'?'Дед Мороз · дополнение':'Вы · пожелание';
- const node=line('article','','note '+(note.author==='owner'?'owner':'client'));
- node.append(line('strong',header),line('div','','note-date'),line('p',note.body));
- node.querySelector('.note-date').append(line('small',instant(note.created_at)));
- if(note.author==='client'&&note.edited_at)node.append(line('small','Правка согласована: '+instant(note.edited_at)));
- if(note.author==='client'&&windowInfo?.can_edit){
-  if(pending)node.append(line('small','Правка уже на согласовании.'));
-  else{
-   const edit=line('button','Предложить правку','secondary');edit.type='button';
+function noteCard(note,windowInfo=null,proposal=null){
+ const isWish=note.author==='client';
+ const header=note.kind==='meeting'?'Дед Мороз · инструкция по встрече':isWish?'Ваше пожелание':'Дед Мороз · дополнение';
+ const node=line('article','','note '+(isWish?'client':'owner'));
+ const heading=line('div','','wish-card-heading');
+ heading.append(line('strong',header));
+ const pending=isWish&&proposal?.status==='pending';
+ const declined=isWish&&proposal?.status==='declined';
+ if(isWish)heading.append(line('span',pending?'На согласовании':declined?'Правка не согласована':'Согласовано','pill '+(pending?'wish-pending':declined?'closed':'ok')));
+ const stamp=pending?proposal.created_at:declined?proposal.reviewed_at:note.edited_at||note.created_at;
+ node.append(heading,line('div',instant(stamp),'note-date'),line('p',pending?proposal.body:note.body));
+ if(pending){
+  node.append(line('small','Пока действует прежний согласованный текст.','hint'));
+  if(note.body!==proposal.body){
+   const previous=line('details','','wish-previous');previous.append(line('summary','Прежний согласованный текст'),line('p',note.body));node.append(previous);
+  }
+ }else{
+  if(declined)node.append(line('small','Действует прежний согласованный текст.','hint'));
+  if(isWish&&windowInfo?.can_edit){
+   const edit=line('button','Редактировать','secondary');edit.type='button';
    edit.onclick=()=>openWishEditor(node,note,edit);
    node.append(edit);
   }
@@ -103,10 +113,11 @@ function openWishEditor(card,note,control){
   }catch(error){say(feedback,error.message,true);}finally{submit.disabled=cancel.disabled=false;input.readOnly=false;}
  };
 }
-function proposalCard(entry){
- const header=(entry.target_note_id?'Предложенная правка':'Новое пожелание')+' · '+({pending:'На согласовании',approved:'Согласовано',declined:'Не согласовано'}[entry.status]||'');
+function newWishCard(entry){
  const node=line('article','','note client');
- node.append(line('strong',header),line('small',instant(entry.reviewed_at||entry.created_at)),line('p',entry.body));
+ const heading=line('div','','wish-card-heading'),pending=entry.status==='pending';
+ heading.append(line('strong','Ваше пожелание'),line('span',pending?'На согласовании':'Не согласовано','pill '+(pending?'wish-pending':'closed')));
+ node.append(heading,line('div',instant(entry.reviewed_at||entry.created_at),'note-date'),line('p',entry.body));
  return node;
 }
 const formatPrice=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'EUR'});
@@ -197,11 +208,17 @@ function drawOrder(order,focus){
  $('meetingPanel').hidden=meeting.length===0;$('meetingNotes').replaceChildren(...meeting.map(n=>noteCard(n)));
  const windowInfo=order.wish_window||{};
  const proposals=order.wish_proposals||[];
- const pendingTargets=new Set(proposals.filter(p=>p.status==='pending').map(p=>p.target_note_id));
- $('notes').replaceChildren(...updates.map(note=>noteCard(note,windowInfo,pendingTargets.has(note.id))));
- $('noNotes').hidden=updates.length!==0||proposals.length!==0;
- $('proposalPanel').hidden=proposals.length===0;
- $('wishProposals').replaceChildren(...proposals.map(proposalCard));
+ const revisions=new Map();
+ for(const proposal of proposals){
+  const id=proposal.target_note_id;
+  if(id&&(!revisions.has(id)||proposal.status==='pending'))revisions.set(id,proposal);
+ }
+ const newWishes=proposals.filter(p=>!p.target_note_id&&['pending','declined'].includes(p.status));
+ const rows=[...updates.map(note=>({when:revisions.get(note.id)?.created_at||note.created_at,node:noteCard(note,windowInfo,revisions.get(note.id))})),
+  ...newWishes.map(wish=>({when:wish.created_at,node:newWishCard(wish)}))];
+ rows.sort((a,b)=>String(a.when||'').localeCompare(String(b.when||'')));
+ $('notes').replaceChildren(...rows.map(row=>row.node));
+ $('noNotes').hidden=rows.length!==0;
  $('wishForm').hidden=!windowInfo.can_edit;
  $('wishDeadline').textContent=windowInfo.can_edit&&windowInfo.deadline
   ?'Пожелания и правки можно отправлять до '+stamp(windowInfo.deadline)+' включительно по времени Финляндии.'
@@ -247,7 +264,7 @@ $('linkLogin').onclick=async()=>{
  catch(error){say(status,error.message,true);}finally{button.disabled=false;}
 };
 $('logout').onclick=async()=>{
- try{await request('/logout',{});selected=null;view++;drawVisitAcknowledgement(null);paintCashLink('',false);$('notes').replaceChildren();$('wishProposals').replaceChildren();$('wishDeadline').textContent='';$('meetingNotes').replaceChildren();$('details').replaceChildren();$('originalMessage').textContent='';$('wish').value='';$('bonusText').value='';bonusCode='';$('orders').replaceChildren();authScreen();say(status,'Вы вышли из личного кабинета.');}
+ try{await request('/logout',{});selected=null;view++;drawVisitAcknowledgement(null);paintCashLink('',false);$('notes').replaceChildren();$('wishDeadline').textContent='';$('meetingNotes').replaceChildren();$('details').replaceChildren();$('originalMessage').textContent='';$('wish').value='';$('bonusText').value='';bonusCode='';$('orders').replaceChildren();authScreen();say(status,'Вы вышли из личного кабинета.');}
  catch(error){say(status,error.message,true);}
 };
 $('back').onclick=()=>{ $('wish').value='';say($('wishStatus'));showList(); };
@@ -255,10 +272,10 @@ $('prev').onclick=()=>{if(page>1){page--;showList();}};
 $('next').onclick=()=>{page++;showList();};
 $('wishForm').onsubmit=async event=>{
  event.preventDefault();
- const id=selected,button=event.submitter,body=$('wish').value;
+ const id=selected,currentView=view,button=event.submitter,body=$('wish').value;
  if(!id)return;
  button.disabled=true;
- try{await request('/add-note',{id,body});if(selected===id){$('wish').value='';await open(id);say($('wishStatus'),'Пожелание отправлено на согласование.');}}
- catch(error){say($('wishStatus'),error.message,true);}finally{button.disabled=false;}
+ try{await request('/add-note',{id,body});if(selected===id&&view===currentView){$('wish').value='';await open(id);if(selected===id)say($('wishStatus'),'Пожелание отправлено на согласование.');}}
+ catch(error){if(selected===id&&view===currentView)say($('wishStatus'),error.message,true);}finally{button.disabled=false;}
 };
 if(signIn)authScreen();else{authScreen();showList();}

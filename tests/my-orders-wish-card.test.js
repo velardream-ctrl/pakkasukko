@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {JSDOM} from 'jsdom';
+
+const html=readFileSync(new URL('../docs/my-orders.html',import.meta.url),'utf8');
+const script=readFileSync(new URL('../docs/my-orders.js',import.meta.url),'utf8');
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('each approved wish has a single editable card; revisions stay in place, new wishes clear independently',async()=>{
+ const dom=new JSDOM(html,{url:'https://calendar.test/my-orders',runScripts:'outside-only'});
+ const {document,Event}=dom.window;
+ const id=crypto.randomUUID(),wishId=crypto.randomUUID(),date='2026-12-13T16:00:00Z';
+ const approved='Пожалуйста, начните с тихой песни.', revised='Пожалуйста, начните с тихого рассказа.', next='Подарки будут у входа.';
+ const order={id,status:'confirmed',service:'Праздник',start_at:'2026-12-30T18:30',
+  notes:[{id:wishId,author:'client',kind:'wish',body:approved,created_at:date}],
+  wish_window:{can_edit:true,deadline:'2026-12-29'},
+  wish_proposals:[{id:wishId,target_note_id:null,status:'approved',body:approved,created_at:date,reviewed_at:date}]};
+ const posted=[];
+ let revision=null,blockNew=false;
+ dom.window.fetch=async(path,options={})=>{
+  if(path.includes('/orders?'))return Response.json({orders:[order],hasMore:false});
+  if(path.includes('/order?'))return Response.json({order});
+  if(path.endsWith('/add-note')){
+   const data=JSON.parse(options.body);posted.push(data);
+   if(blockNew&&!data.noteId)return Response.json({error:'Попробуйте ещё раз.'},{status:409});
+   const proposal={id:crypto.randomUUID(),target_note_id:data.noteId??null,status:'pending',body:data.body,created_at:'2026-12-13T16:01:00Z'};
+   if(data.noteId)revision=proposal;
+   order.wish_proposals.unshift(proposal);
+   return Response.json({ok:true,status:'pending'},{status:201});
+  }
+  throw Error(path);
+ };
+ try{
+  dom.window.eval(script);await tick();document.querySelector('.order-row').click();await tick();
+  const cards=()=>[...document.querySelectorAll('#notes article')];
+  let [card]=cards();
+  assert.equal(cards().length,1);assert.match(card.textContent,/Согласовано/);
+  assert.equal(card.querySelectorAll('p').length,1);
+  assert.equal(card.querySelector('button').textContent,'Редактировать');
+  assert.equal(document.querySelector('#wish').value,'');
+  card.querySelector('button').click();
+  assert.equal(card.querySelector('textarea').value,approved);
+  card.querySelector('textarea').value=revised;
+  card.querySelector('form').dispatchEvent(new Event('submit',{cancelable:true}));
+  await tick();
+  [card]=cards();
+  assert.deepEqual(posted[0],{id,noteId:wishId,body:revised});
+  assert.equal(cards().length,1);
+  assert.match(card.textContent,/На согласовании/);assert.equal(card.querySelector('p').textContent,revised);
+  assert.equal(card.querySelector('details').open,false);
+  assert.equal(card.querySelector('details p').textContent,approved);
+  assert.equal(card.querySelector('button'),null);
+  const form=document.querySelector('#wishForm'),newField=document.querySelector('#wish');
+  newField.value=next;blockNew=true;form.querySelector('button').click();await tick();
+  assert.equal(newField.value,next,'failed posts preserve the unsent text');
+  blockNew=false;form.querySelector('button').click();await tick();
+  assert.equal(newField.value,'','successful new wish clears its field');
+  assert.equal(cards().length,2);
+  assert.match(cards()[1].textContent,/На согласовании/);
+  assert.deepEqual(posted.at(-1),{id,body:next});
+  revision.status='approved';revision.reviewed_at='2026-12-13T16:02:00Z';order.notes[0].body=revised;order.notes[0].edited_at=revision.reviewed_at;
+  document.querySelector('#back').click();await tick();document.querySelector('.order-row').click();await tick();
+  assert.equal(cards().length,2);
+  assert.match(cards()[0].textContent,/Согласовано/);
+  assert.equal(cards()[0].querySelector('p').textContent,revised);
+  assert.equal(cards()[0].querySelector('button').textContent,'Редактировать');
+  assert.doesNotMatch(cards()[0].textContent,/тихой песни/);
+ }finally{dom.window.close();}
+});
