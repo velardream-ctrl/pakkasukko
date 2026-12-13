@@ -622,9 +622,9 @@ function render({live=false,skipCalendar=false}={}){
    }
    const values={};
    for(const [key,title,value] of [['price',v.quote_summary?'Дополнительная договорённость':'Стоимость',v.price],['minutes','Минуты интервала',(+new Date(v.end_at+'Z')-new Date(v.start_at+'Z'))/60000],['notes','Заметки',v.notes]]){
-    const label=el('label',title),input=el('input');values[key]=input;input.value=value??'';label.append(input);item.append(label);
+    const label=el('label',title),input=el('input');values[key]=input;input.value=value??'';label.append(input);preparation.append(label);
    }
-   button(item,'Сохранить детали',async()=>{try{await request('/api/admin/bookings/details','POST',{id:v.id,...Object.fromEntries(Object.entries(values).map(([k,i])=>[k,i.value]))});await reload();}catch(e){alert(e.message);}});
+   button(preparation,'Сохранить детали',async()=>{try{await request('/api/admin/bookings/details','POST',{id:v.id,...Object.fromEntries(Object.entries(values).map(([k,i])=>[k,i.value]))});await reload();}catch(e){alert(e.message);}});
   }
   if(v.final_status||v.status==='declined'){
    appendOrderHistoryActions(item,{id:v.id,trashed:false,canTrash:v.final_status==='cancelled'||v.status==='declined',base:'/api/admin/bookings/',request,refresh:reload});

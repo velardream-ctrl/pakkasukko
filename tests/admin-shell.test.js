@@ -170,3 +170,34 @@ test('a marked visit displays an explicit test badge without changing its ordina
   assert.equal(card.dataset.bookingGroup,'confirmed');
  }finally{dom.window.close();}
 });
+
+test('order preparation hides editable details until explicitly opened and saves the same values',async()=>{
+ const dom=new JSDOM('<div id="order"></div>'),doc=dom.window.document;
+ const item=doc.getElementById('order');
+ const el=(tag,text)=>{const n=doc.createElement(tag);if(text)n.textContent=text;return n;};
+ const textBlock=(parent,tag,text)=>parent.appendChild(el(tag,text));
+ const button=(parent,title,fn)=>{const n=parent.appendChild(el('button',title));n.onclick=fn;};
+ const source=readFileSync(new URL('../docs/admin.js',import.meta.url),'utf8');
+ const start=source.indexOf('  const preparation=el('),end=source.indexOf('  if(v.final_status||v.status',start);
+ assert.ok(start>=0&&end>start);
+ const calls=[],v={id:'example',status:'confirmed',quote_summary:'estimate',start_at:'2026-12-30T16:30:00',end_at:'2026-12-30T17:00:00',notes:'initial'};
+ let reloaded=0;
+ new Function('item','v','el','textBlock','appendSubmittedAt','appendTestOrderToggle','request','reload','button',source.slice(start,end))(
+  item,v,el,textBlock,()=>{},()=>{},async(...args)=>{calls.push(args);},async()=>{reloaded++;},button);
+ const disclosure=item.querySelector('details');
+ assert.equal(disclosure.open,false);
+ assert.equal(item.querySelector(':scope > label'),null);
+ for(const title of ['Дополнительная договорённость','Минуты интервала','Заметки']){
+  assert.ok([...disclosure.querySelectorAll('label')].some(label=>label.textContent===title),title);
+ }
+ assert.equal(disclosure.querySelector('summary').textContent,'✎ Редактировать заказ · подготовка праздника');
+ disclosure.querySelector('summary').click();
+ assert.equal(disclosure.open,true);
+ const save=[...disclosure.querySelectorAll('button')].find(n=>n.textContent==='Сохранить детали');
+ await save.onclick();
+ assert.deepEqual(calls,[['/api/admin/bookings/details','POST',{id:'example',price:'',minutes:'30',notes:'initial'}]]);
+ assert.equal(reloaded,1);
+ disclosure.querySelector('summary').click();
+ assert.equal(disclosure.open,false);
+ dom.window.close();
+});
