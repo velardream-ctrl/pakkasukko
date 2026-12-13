@@ -1,0 +1,135 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {JSDOM} from 'jsdom';
+import {appendCustomerNotes} from '../docs/customer-notes-admin.js';
+import worker from '../src/worker.js';
+const schema=readFileSync(new URL('../schema.sql',import.meta.url),'utf8');
+
+function fixture(){
+ const sql=new DatabaseSync(':memory:');sql.exec(schema);
+ function stmt(text,args=[]){
+  const q=sql.prepare(text);
+  return {bind:(...params)=>stmt(text,params),first:()=>q.get(...args),
+   all:()=>({results:q.all(...args)}),run:()=>({meta:q.run(...args)})};
+ }
+ const db={prepare:stmt,batch(entries){sql.exec('BEGIN');try{const results=entries.map(e=>e.run());sql.exec('COMMIT');return results;}catch(error){sql.exec('ROLLBACK');throw error;}}};
+ const seed=({email,minute,verified=false,confirmed=false,group=null})=>{
+  const slot=crypto.randomUUID(),id=crypto.randomUUID();
+  const actualHour=String(18+Number(minute)).padStart(2,'0');
+  sql.prepare("INSERT INTO slots(id,start_at,end_at,created_at,status) VALUES(?,?,?,?,'open')").run(slot,'2026-12-30T'+actualHour+':00','2026-12-30T'+actualHour+':30','2026-12-13');
+  sql.prepare('INSERT INTO bookings(id,slot_id,service,name,phone,email,city,address,message,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+   .run(id,slot,'Сказка для всей семьи','Тест','0000000000',email,'Kitee','Тестовый дом','Ребёнок, 8 лет\nПесня про ёлочку.',confirmed?'confirmed':'pending','2026-12-13T10:'+minute);
+  sql.prepare('INSERT INTO booking_details(booking_id,notes) VALUES(?,?)').run(id,'НЕ ПОКАЗЫВАТЬ: внутренняя заметка');
+  sql.prepare('INSERT INTO booking_program(booking_id,guest_names,program_notes) VALUES(?,?,?)').run(id,'Админские имена','Скрытый реквизит');
+  sql.prepare('INSERT INTO booking_quotes(booking_id,snapshot,summary) VALUES(?,?,?)').run(id,JSON.stringify({durationMinutes:30,performerCast:'duo',groupId:group,prepayment:{internal:'private'}}),'Скрытый расчёт');
+  sql.prepare('INSERT INTO portal_original_times VALUES(?,?,?)').run(id,'2026-12-30T17:'+minute,'2026-12-30T18:'+minute);
+  if(verified)sql.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) VALUES(?,'confirmed','home',0)").run(id);
+  return id;
+ };
+ const env={DB:db,SESSION_SECRET:'test-portal-secret'.repeat(4),ADMIN_PASSWORD:'test-only-password',OWNER_EMAIL:'santa@example.test',RESEND_API_KEY:'synthetic',FROM_EMAIL:'santa@example.test'};
+ const origin='https://calendar.test';
+ async function req(path,body,cookie='',ip='192.0.2.1'){
+  const pending=[];
+  const response=await worker.fetch(new Request(origin+'/api/'+path,{method:body===undefined?'GET':'POST',
+   headers:{Origin:origin,Cookie:cookie,'CF-Connecting-IP':ip},
+   body:body===undefined?undefined:JSON.stringify(body)}),env,{waitUntil:job=>pending.push(job)});
+  await Promise.all(pending);return response;
+ }
+ return {db,sql,seed,req,env};
+}
+const cookie=r=>r.headers.get('Set-Cookie')?.split(';')[0];
+const takeToken=mail=>mail.text.match(/\/my-orders#([a-f0-9]{64})/)?.[1];
+
+test('one-use sign-in isolates email identities and both authors append without edit',async()=>{
+ const {sql,seed,req,env}=fixture();
+ const a=seed({email:'Alice@example.test',minute:'00',verified:true,group:'server-group-a'});
+ const sibling=seed({email:'alice@example.test',minute:'01',group:'server-group-a'});
+ const b=seed({email:'bob@example.test',minute:'02',verified:true});
+ const unseen=seed({email:'alice@example.test',minute:'03'});
+ const delivered=[];const old=globalThis.fetch;
+ globalThis.fetch=async (url,options)=>{
+  assert.equal(url,'https://api.resend.com/emails');delivered.push(JSON.parse(options.body));return Response.json({id:'synthetic'});
+ };
+ try{
+  assert.equal((await req('customer/orders')).status,401);
+  assert.deepEqual(await (await req('customer/request-link',{email:'unrelated@example.test'})).json(),{ok:true});
+  assert.equal(delivered.length,0);
+  assert.deepEqual(await (await req('customer/request-link',{email:' Alice@example.test '})).json(),{ok:true});
+  assert.equal(delivered.length,1);assert.deepEqual(delivered[0].to,['alice@example.test']);
+  const token=takeToken(delivered[0]);assert.ok(token);
+  const successful=await req('customer/redeem',{token});assert.equal(successful.status,200);
+  assert.match(successful.headers.get('Set-Cookie'),/HttpOnly; SameSite=Strict/);
+  const alice=cookie(successful);
+  assert.equal((await req('customer/redeem',{token})).status,400);
+  const cards=(await (await req('customer/orders',undefined,alice)).json()).orders;
+  assert.deepEqual(new Set(cards.map(row=>row.id)),new Set([a,sibling]));
+  assert.equal((await req('customer/order?id='+b,undefined,alice)).status,404);
+  assert.equal((await req('customer/order?id='+unseen,undefined,alice)).status,404);
+  assert.equal((await req('customer/add-note',{id:b,body:'Другой заказ'},alice)).status,404);
+  const admin=cookie(await req('admin/login',{password:env.ADMIN_PASSWORD}));
+  const posted=await req('customer/add-note',{id:a,body:'Можно в 18:30.',author:'owner',kind:'meeting'},alice);
+  assert.equal(posted.status,201);
+  assert.equal((await req('admin/bookings/customer-notes',{id:a,body:'Время согласуем ближе к дате.',kind:'update'})).status,401);
+  assert.equal((await req('admin/bookings/customer-notes',{id:a,body:'Время согласуем ближе к дате.',kind:'update'},admin)).status,201);
+  assert.equal((await req('admin/bookings/customer-notes',{id:a,body:'Подарки после звонка.',kind:'meeting'},admin)).status,201);
+  const order=(await (await req('customer/order?id='+a,undefined,alice)).json()).order;
+  assert.equal(order.message,'Ребёнок, 8 лет\nПесня про ёлочку.');
+  assert.equal(order.requested_start,'2026-12-30T17:00');assert.equal(order.start_at,'2026-12-30T18:00');
+  assert.equal(order.cast,'Дед Мороз и Снегурочка');assert.equal(order.duration_minutes,30);
+  assert.equal(order.notes.length,3);
+  assert.equal(order.notes.find(x=>x.body==='Можно в 18:30.').author,'client');
+  assert.equal(order.notes.find(x=>x.body==='Можно в 18:30.').kind,'wish');
+  assert.doesNotMatch(JSON.stringify(order),/Скрытый|Админские|private|НЕ ПОКАЗЫВАТЬ/);
+  assert.equal((await req('customer/order?id='+a,{message:'замена'},alice)).status,404);
+  assert.throws(()=>sql.exec("UPDATE portal_order_notes SET body='перезапись'"),/append-only/);
+  const back=(await (await req('admin/bookings/customer-notes?id='+a,undefined,admin)).json()).notes;
+  assert.equal(back.length,3);
+  await req('customer/logout',{},alice);
+  assert.equal((await req('customer/orders',undefined,alice)).status,401);
+ }finally{globalThis.fetch=old;}
+});
+
+test('owner can invite a previously confirmed visit but identity is not verified until the invitation is redeemed',async()=>{
+ const {sql,seed,req,env}=fixture();
+ const id=seed({email:'jelena@example.test',minute:'00',confirmed:true});
+ const sent=[];const old=globalThis.fetch;
+ globalThis.fetch=async(url,options)=>{sent.push(JSON.parse(options.body));return Response.json({id:'test'});};
+ try{
+  assert.equal((await req('admin/bookings/portal-invite',{id})).status,401);
+  const admin=cookie(await req('admin/login',{password:env.ADMIN_PASSWORD}));
+  assert.equal((await req('admin/bookings/portal-invite',{id,email:'recipient-injection@example.test'},admin)).status,200);
+  assert.equal(sent.length,1);assert.deepEqual(sent[0].to,['jelena@example.test']);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM portal_verified_bookings').get().n,0);
+  assert.equal((await req('admin/bookings/portal-invite',{id},admin)).status,409);
+  assert.equal(sent.length,1);
+  const token=takeToken(sent[0]);
+  const login=await req('customer/redeem',{token});
+  assert.equal(login.status,200);
+  assert.equal((await req('customer/redeem',{token})).status,400);
+  const order=(await (await req('customer/order?id='+id,undefined,cookie(login))).json()).order;
+  assert.equal(order.id,id);assert.equal(order.status,'confirmed');assert.equal(order.start_at,'2026-12-30T18:00');
+  const verified=sql.prepare('SELECT email FROM portal_verified_bookings WHERE booking_id=?').get(id);
+  assert.equal(verified.email,'jelena@example.test');
+ }finally{globalThis.fetch=old;}
+});
+
+test('on a phone-sized admin card, incoming wishes are shown safely and instructions are editable before sending',async()=>{
+ const dom=new JSDOM('<article></article>',{url:'https://calendar.test/admin'});
+ const article=dom.window.document.querySelector('article'),calls=[];
+ const panel=appendCustomerNotes(article,{id:crypto.randomUUID(),customer_note_count:1},async(path,method,payload)=>{
+  calls.push({path,method,payload});
+  return {notes:[{author:'client',kind:'wish',body:'<script>not executable</script>',created_at:new Date().toISOString()}]};
+ });
+ const contents=panel.querySelector('summary').textContent;
+ assert.match(contents,/пожелания: 1/);
+ panel.open=true;panel.dispatchEvent(new dom.window.Event('toggle'));await Promise.resolve();
+ assert.equal(panel.querySelector('script'),null);
+ assert.match(panel.querySelector('.customer-note-client p').textContent,/<script>/);
+ const kind=panel.querySelector('select');kind.value='meeting';kind.onchange();
+ const button=[...panel.querySelectorAll('button')].find(x=>x.textContent.includes('Вставить пример'));
+ button.click();assert.match(panel.querySelector('textarea').value,/подарки/i);
+ assert.ok(calls.every(call=>!call.payload));
+ dom.window.close();
+});

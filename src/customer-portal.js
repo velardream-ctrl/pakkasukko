@@ -1,0 +1,210 @@
+import {siteUrl} from './request-email.js';
+
+const linkAge=15*60*1000, inviteAge=48*60*60*1000, sessionAge=7*24*60*60*1000;
+const hex=bytes=>Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
+const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
+const digest=(kind,value)=>crypto.subtle.digest('SHA-256',new TextEncoder().encode('pakkasukko-portal:'+kind+':'+value)).then(b=>hex(new Uint8Array(b)));
+const validToken=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+const validId=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+export const portalEmail=value=>typeof value==='string'&&value.length<=254&&/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value.trim())?value.trim().toLowerCase():'';
+const cookieName='pakkasukko_customer';
+const cookie=(value,maxAge)=>cookieName+'='+value+'; Path=/api/customer; Max-Age='+maxAge+'; Secure; HttpOnly; SameSite=Strict';
+function tokenFromCookie(req){
+ return (req.headers.get('Cookie')||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1)||'';
+}
+async function account(req,db){
+ const token=tokenFromCookie(req);
+ if(!validToken(token))return null;
+ return db.prepare('SELECT email FROM portal_sessions WHERE digest=? AND expires>?').bind(await digest('session',token),Date.now()).first();
+}
+
+// Explicitly opt in only requests confirmed with the recipient's link. A linked group
+// is visible only to the same verified email and only within its server-created group ID.
+const verifiedFor=alias=>`(
+ EXISTS(SELECT 1 FROM booking_receipt_mail verified WHERE verified.booking_id=${alias}.id AND verified.stage='confirmed')
+ OR EXISTS(SELECT 1 FROM portal_verified_bookings proof WHERE proof.booking_id=${alias}.id AND proof.email=lower(trim(${alias}.email)))
+)`;
+const owns=`lower(trim(b.email))=? AND (
+ ${verifiedFor('b')}
+ OR EXISTS(SELECT 1 FROM booking_quotes other JOIN bookings related ON related.id=other.booking_id
+  WHERE lower(trim(related.email))=lower(trim(b.email)) AND ${verifiedFor('related')}
+  AND json_extract(other.snapshot,'$.groupId')=json_extract(q.snapshot,'$.groupId'))
+)`;
+const programName="CASE b.service WHEN 'home' THEN 'Сказка для всей семьи' WHEN 'gift' THEN 'Дед Мороз у порога' WHEN 'event' THEN 'Большое новогоднее шоу' ELSE b.service END AS service";
+const bookingTables=` FROM bookings b JOIN slots s ON s.id=b.slot_id
+ LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN booking_quotes q ON q.booking_id=b.id
+ LEFT JOIN portal_original_times origin ON origin.booking_id=b.id`;
+async function hasOrders(db,email){
+ return db.prepare('SELECT 1 AS yes'+bookingTables+' WHERE '+owns+' LIMIT 1').bind(email).first();
+}
+export async function beginPortalLogin(env,email,mac,send){
+ if(!await hasOrders(env.DB,email))return;
+ const addressHash=await mac(env.SESSION_SECRET,'portal-mail-rate:'+email);
+ const time=Date.now(), stamp=new Date(time).toISOString(), since=new Date(time-3600000).toISOString();
+ const limited=await env.DB.prepare(`INSERT INTO attempts(kind,ip_hash,created_at)
+  SELECT 'portal-mail',?,? WHERE (SELECT COUNT(*) FROM attempts WHERE kind='portal-mail' AND ip_hash=? AND created_at>=?)<3`)
+  .bind(addressHash,stamp,addressHash,since).run();
+ if(!limited.meta.changes)return;
+ const token=random(), hashed=await digest('link',token);
+ await env.DB.batch([
+  env.DB.prepare('DELETE FROM portal_login_links WHERE digest IN (SELECT digest FROM portal_login_links WHERE expires<=? LIMIT 100)').bind(time),
+  env.DB.prepare('DELETE FROM portal_sessions WHERE digest IN (SELECT digest FROM portal_sessions WHERE expires<=? LIMIT 100)').bind(time),
+  env.DB.prepare('INSERT INTO portal_login_links(digest,email,expires) VALUES(?,?,?)').bind(hashed,email,time+linkAge)
+ ]);
+ const url=siteUrl+'/my-orders#'+token;
+ try{
+  await send(env,email,'Pakkasukko · Ссылка для входа в «Мои заявки»',[
+   'Откройте ссылку и нажмите «Войти». Она действует 15 минут и сработает один раз.',
+   url,'Если вы не запрашивали вход, проигнорируйте это письмо.'
+  ].join('\n\n'));
+ }catch{
+  await env.DB.prepare('DELETE FROM portal_login_links WHERE digest=?').bind(hashed).run();
+  console.warn('Pakkasukko portal sign-in mail was not accepted');
+ }
+}
+export async function inviteToPortal(req,env,{parse,reply,fail,send,limit}){
+ const {id}=await parse(req);
+ if(!validId(id))return fail('Заявка не найдена.',404);
+ const row=await env.DB.prepare(`SELECT b.email,${verifiedFor('b')} AS verified
+  FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id
+  WHERE b.id=? AND b.status IN ('pending','confirmed') AND d.final_status IS NULL`).bind(id).first();
+ const email=portalEmail(row?.email);
+ if(!email)return fail('У заявки нет доступного клиентского email.',409);
+ if(row.verified)return fail('Email по этой заявке уже подтверждён. Клиент может запросить ссылку для входа в «Моих заявках».',409);
+ if(!await limit(req,env,'portal-owner-invite',15,60))return fail('Слишком много приглашений. Попробуйте позже.',429);
+ const token=random(), hashed=await digest('link',token), now=Date.now();
+ // One outstanding invitation per booking. An active accepted invitation is not
+ // replaced by a double click. Failed delivery releases the invitation right away.
+ const q=await env.DB.prepare(`INSERT INTO portal_login_links(digest,email,expires,booking_id)
+  SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM portal_login_links WHERE booking_id=? AND expires>?)`)
+  .bind(hashed,email,now+inviteAge,id,id,now).run();
+ if(!q.meta.changes)return fail('Приглашение уже отправлено; ссылка действует 48 часов.',409);
+ const url=siteUrl+'/my-orders#'+token;
+ try{
+  await send(env,email,'Pakkasukko · Приглашение в «Мои заявки»',[
+   'Здравствуйте! Для вашей заявки на Деда Мороза доступен личный кабинет Pakkasukko.',
+   'Подтвердите адрес электронной почты: откройте ссылку и нажмите «Войти в “Мои заявки”». Ссылка одноразовая и действует 48 часов.',
+   url,'В кабинете можно посмотреть заявку, добавить пожелания и прочитать инструкции по встрече Деда Мороза. Вход не меняет дату, время или статус визита. Если вы не оставляли заявку, проигнорируйте письмо.'
+  ].join('\n\n'));
+  return reply({ok:true});
+ }catch{
+  await env.DB.prepare('DELETE FROM portal_login_links WHERE digest=?').bind(hashed).run();
+  return fail('Почтовый сервис не подтвердил отправку приглашения.',502);
+ }
+}
+export async function redeemPortalLink(db,token){
+ if(!validToken(token))return null;
+ const old=await digest('link',token), resume=random(), fresh=await digest('session',resume);
+ const t=Date.now();
+ const changed=await db.batch([
+  db.prepare(`INSERT INTO portal_verified_bookings(booking_id,email,verified_at)
+   SELECT b.id,l.email,? FROM portal_login_links l JOIN bookings b ON b.id=l.booking_id
+   LEFT JOIN booking_details d ON d.booking_id=b.id WHERE l.digest=? AND l.expires>? AND lower(trim(b.email))=l.email
+   AND b.status IN ('pending','confirmed') AND d.final_status IS NULL
+   ON CONFLICT(booking_id) DO UPDATE SET email=excluded.email,verified_at=excluded.verified_at`)
+   .bind(new Date(t).toISOString(),old,t),
+  db.prepare(`INSERT INTO portal_sessions(digest,email,expires)
+   SELECT ?,l.email,? FROM portal_login_links l WHERE l.digest=? AND l.expires>?
+   AND (l.booking_id IS NULL OR EXISTS (SELECT 1 FROM portal_verified_bookings p JOIN bookings b ON b.id=p.booking_id
+    LEFT JOIN booking_details d ON d.booking_id=b.id WHERE p.booking_id=l.booking_id AND p.email=l.email
+    AND lower(trim(b.email))=l.email AND b.status IN ('pending','confirmed') AND d.final_status IS NULL))`)
+   .bind(fresh,t+sessionAge,old,t),
+  db.prepare('DELETE FROM portal_login_links WHERE digest=?').bind(old)
+ ]);
+ return changed[1]?.meta.changes===1?resume:null;
+}
+export async function portalOrders(db,email,pageValue){
+ const page=Number(pageValue)||1, safePage=Math.max(1,Math.min(1000,Math.floor(page)));
+ const rows=await db.prepare(`SELECT b.id,${programName},b.status,d.final_status,s.start_at,b.created_at`+bookingTables+
+  ' WHERE '+owns+' ORDER BY b.created_at DESC,b.id DESC LIMIT 26 OFFSET ?').bind(email,(safePage-1)*25).all();
+ const list=rows.results||[];
+ return {orders:list.slice(0,25),hasMore:list.length>25,page:safePage};
+}
+async function portalOrder(db,email,id){
+ if(!validId(id))return null;
+ // Allowlist only contact data supplied by the customer and public status. Neither
+ // owner notes, program prep fields, payment data, nor quote JSON are returned.
+ const row=await db.prepare(`SELECT b.id,b.name,${programName},b.status,d.final_status,b.phone,b.email,b.city,b.address,b.message,b.created_at,
+  s.start_at,s.end_at,COALESCE(origin.requested_start,(SELECT old_start FROM booking_moves WHERE booking_id=b.id ORDER BY created_at,id LIMIT 1),s.start_at) AS requested_start,
+  COALESCE(origin.requested_end,(SELECT old_end FROM booking_moves WHERE booking_id=b.id ORDER BY created_at,id LIMIT 1),s.end_at) AS requested_end,
+  (SELECT CASE WHEN json_extract(snapshot,'$.performerCast')='duo' THEN 'Дед Мороз и Снегурочка' WHEN json_extract(snapshot,'$.performerCast') IS NOT NULL THEN 'Дед Мороз' ELSE NULL END FROM booking_quotes WHERE booking_id=b.id) AS cast,
+  (SELECT json_extract(snapshot,'$.durationMinutes') FROM booking_quotes WHERE booking_id=b.id) AS duration_minutes
+  `+bookingTables+' WHERE b.id=? AND '+owns).bind(id,email).first();
+ if(!row)return null;
+ const bonus=await db.prepare(`SELECT a.code,c.expires FROM booking_bonuses a JOIN gift_codes c ON c.code=a.code
+  WHERE a.source_booking_id=? AND a.expires_unix>unixepoch('now') AND c.state='gifted'
+  AND NOT EXISTS(SELECT 1 FROM gift_redemptions r WHERE r.code=a.code)`).bind(id).first();
+ return {...row,bonus:bonus||null,notes:await orderNotes(db,id)};
+}
+async function orderNotes(db,id){
+ const rows=await db.prepare('SELECT id,author,kind,body,created_at FROM portal_order_notes WHERE booking_id=? ORDER BY created_at,id LIMIT 160').bind(id).all();
+ return rows.results||[];
+}
+function readNote(value){
+ const body=typeof value==='string'?value.trim():'';
+ return body&&body.length<=2000&&!body.includes('\u0000')?body:'';
+}
+async function newNote(db,booking,author,kind,body,email=null){
+ const sql=`INSERT INTO portal_order_notes(id,booking_id,author,kind,body,created_at)
+  SELECT ?,b.id,?,?,?,?`+bookingTables+` WHERE b.id=? AND (SELECT COUNT(*) FROM portal_order_notes WHERE booking_id=b.id AND author=?)<80`+
+  (author==='client'? " AND b.status IN ('pending','confirmed') AND d.final_status IS NULL AND "+owns:'');
+ const args=[crypto.randomUUID(),author,kind,body,new Date().toISOString(),booking,author];
+ if(author==='client')args.push(email);
+ const result=await db.prepare(sql).bind(...args).run();
+ return result.meta.changes===1;
+}
+
+export async function customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send,limit}){
+ const path=url.pathname;
+ const method=req.method;
+ if(!env.DB)return fail('Личный кабинет временно недоступен.',503);
+ if(path==='/api/customer/request-link'&&method==='POST'){
+  const {email:input}=await parse(req);
+  const email=portalEmail(input);
+  if(!email)return fail('Укажите действительный email.');
+  if(await limit(req,env,'portal-link',8,60)){
+   ctx.waitUntil(beginPortalLogin(env,email,mac,send).catch(()=>console.warn('Pakkasukko portal sign-in link could not be generated')));
+  }
+  return reply({ok:true});
+ }
+ if(path==='/api/customer/redeem'&&method==='POST'){
+  if(!await limit(req,env,'portal-redeem',18,30))return fail('Слишком много попыток. Попробуйте позже.',429);
+  const {token}=await parse(req);
+  const session=await redeemPortalLink(env.DB,token);
+  return session?reply({ok:true},200,{'Set-Cookie':cookie(session,sessionAge/1000)}):
+   fail('Ссылка уже использована или срок истёк. Запросите новую.',400);
+ }
+ if(path==='/api/customer/logout'&&method==='POST'){
+  const token=tokenFromCookie(req);
+  if(validToken(token))await env.DB.prepare('DELETE FROM portal_sessions WHERE digest=?').bind(await digest('session',token)).run();
+  return reply({ok:true},200,{'Set-Cookie':cookie('',0)});
+ }
+ const current=await account(req,env.DB);
+ if(!current)return fail('Войдите по ссылке из письма.',401);
+ if(path==='/api/customer/orders'&&method==='GET')return reply(await portalOrders(env.DB,current.email,url.searchParams.get('page')));
+ if(path==='/api/customer/order'&&method==='GET'){
+  const row=await portalOrder(env.DB,current.email,url.searchParams.get('id'));
+  return row?reply({order:row}):fail('Заявка не найдена.',404);
+ }
+ if(path==='/api/customer/add-note'&&method==='POST'){
+  const data=await parse(req);
+  const body=readNote(data?.body);
+  if(!validId(data?.id)||!body)return fail('Напишите пожелание (до 2000 символов).');
+  if(!await limit(req,env,'portal-note',12,60))return fail('Слишком много сообщений. Попробуйте позже.',429);
+  if(!await newNote(env.DB,data.id,'client','wish',body,current.email))return fail('Заявка недоступна для дополнений.',404);
+  return reply({ok:true},201);
+ }
+ return fail('Действие недоступно.',404);
+}
+
+export async function ownerPortalNotes(req,db,url,{parse,reply,fail}){
+ const input=req.method==='POST'?await parse(req):null;
+ const id=input?.id||url.searchParams.get('id');
+ if(!validId(id)||!await db.prepare('SELECT 1 FROM bookings WHERE id=?').bind(id).first())return fail('Заявка не найдена.',404);
+ if(req.method==='GET')return reply({notes:await orderNotes(db,id)});
+ const kind=input?.kind;
+ const body=readNote(input?.body);
+ if(!['update','meeting'].includes(kind)||!body)return fail('Выберите тип дополнения и напишите текст (до 2000 символов).');
+ if(!await newNote(db,id,'owner',kind,body))return fail('Достигнут лимит дополнений для заявки.',409);
+ return reply({notes:await orderNotes(db,id)},201);
+}
