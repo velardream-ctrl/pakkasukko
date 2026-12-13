@@ -49,9 +49,12 @@ body{background:#f2f4f5;color:#243747}.admin-top{background:#0a1b2a;color:#fff;p
 .customer-notes-panel{border:1px solid #d5e0e5;border-radius:10px;padding:12px;margin:12px 0;background:#f7fbfc}
 .customer-notes-panel>summary{cursor:pointer;color:#15394e;font-weight:750}
 .booking-header-status .order-test-badge{background:#ffedc7;color:#614109;border:1px solid #d5ab54;font-weight:700}
-.order-test-control{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:12px 0}
-.order-test-control label{display:flex;align-items:center;gap:6px;margin:0}
-.order-test-control p{width:100%;margin:0}
+.admin-app .order-test-control{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:8px 0}
+.admin-app .admin-box .order-test-control>label{display:inline-flex;flex-direction:row;align-items:center;gap:7px;min-height:36px;margin:0;white-space:nowrap;cursor:pointer}
+.admin-app .admin-box .order-test-control input[type=checkbox]{flex:none;width:16px;height:16px;min-height:0;margin:0;padding:0;accent-color:#966a37}
+.admin-app .order-test-control>button{margin:0;min-height:36px;padding:5px 10px}
+.admin-app .order-test-control p{flex-basis:100%;margin:0}
+.admin-app .order-test-control p:empty{display:none}
 .admin-live-status{margin:5px 2px 0;font-size:.81rem;font-weight:650;color:#516978}
 .admin-live-status[data-state=online]{color:#136243}
 .admin-live-status[data-state=offline]{color:#9e342b}
@@ -210,4 +213,4 @@ body{background:#f2f4f5;color:#243747}.admin-top{background:#0a1b2a;color:#fff;p
 </section>
 
 </section></div><nav class="admin-mobile-nav" aria-label="Основная навигация"><a href="#overview" data-admin-link="overview"><span class="admin-nav-icon" aria-hidden="true">⌂</span><span>Обзор</span></a><a href="#orders" data-admin-link="orders"><span class="admin-nav-icon" aria-hidden="true">▤</span><span>Заказы</span><span class="admin-nav-count" data-admin-count="orders" hidden></span></a><a href="#calendar" data-admin-link="calendar"><span class="admin-nav-icon" aria-hidden="true">▦</span><span>Календарь</span></a><a href="#messages" data-admin-link="messages"><span class="admin-nav-icon" aria-hidden="true">✉</span><span>Сообщения</span><span class="admin-nav-count" data-admin-count="messages" hidden></span></a><a href="#more" data-admin-link="more"><span class="admin-nav-icon" aria-hidden="true">⋯</span><span>Ещё</span></a></nav></div>
-</main><script type="module" src="./admin.js?v=111-collapsed-preparation"></script><script type="module" src="./reviews-admin.js?v=2"></script></body></html>
+</main><script type="module" src="./admin.js?v=112-compact-test-order"></script><script type="module" src="./reviews-admin.js?v=2"></script></body></html>

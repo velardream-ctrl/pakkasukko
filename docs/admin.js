@@ -1,4 +1,4 @@
-import {appendTestOrderToggle} from './test-order-admin.js?v=1';
+import {appendTestOrderToggle} from './test-order-admin.js?v=2';
 import {mountFinanceArchive} from './finance-archive.js?v=1';
 import {appendOrderHistoryActions} from './order-history-admin.js?v=1';
 import {reconcileCards,localDraft,markControlValues} from './admin-live.js?v=1';
@@ -18,7 +18,7 @@ import {applyBrand} from './site.js';
 import {musicAdmin} from './music-admin.js';
 import {holidayRules,validFare,validHolidayRule,bookingPaymentMode} from './fares.js?v=75';
 import {nextAnnualISO,endAnnualISO,isoToAnnual,compareHolidayRules,shiftEndForNewStart} from './holiday-calendar.js?v=59';
-import {renderVideoOrders} from './video-admin.js?v=8-test-order';
+import {renderVideoOrders} from './video-admin.js?v=9-compact-test-order';
 import {moveControls,slotControls} from './reschedule-panel.js';
 
 const $=id=>document.getElementById(id);
