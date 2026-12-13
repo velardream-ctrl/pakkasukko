@@ -5,7 +5,7 @@ function readLink() {
   token = location.hash.slice(1);
   history.replaceState(null, '', location.pathname);
   button.disabled = !token || token === 'preview';
-  status.textContent = token === 'preview' ? 'Это проверочная копия для владельца.' : token ? '' : 'Откройте ссылку из письма.';
+  status.textContent = token === 'preview' ? 'Вы открыли письмо для проверки оформления.' : token ? '' : 'Откройте ссылку из письма.';
 }
 readLink();
 window.addEventListener('hashchange', readLink);

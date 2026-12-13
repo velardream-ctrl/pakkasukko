@@ -437,7 +437,7 @@ function render(){
    textBlock(item,'p',v.receipt_stage==='confirmed'?'Клиент подтвердил заявку по email':'Заявка получена · клиент ещё не подтвердил по email');
    const labels={pending:'Ожидает решения владельца',failed:'Ошибка отправки',accepted:'Принято почтовым сервисом',review:'Проверьте отправку в Resend. Срок безопасного повтора истёк.'};
    textBlock(item,'p',(v.receipt_stage==='confirmed'?'Письмо после подтверждения · ':'Письмо для проверки заявки · ')+labels[v.receipt_mail]);
-   textBlock(item,'p','Копия владельцу · '+labels[v.receipt_preview]);
+   textBlock(item,'p','Проверочная отправка администратору · '+labels[v.receipt_preview]);
    for(const [recipient,state,label] of [
     ['owner',v.receipt_preview,'Отправить себе для проверки'],
     ['client',v.receipt_mail,'Отправить заказчику']
