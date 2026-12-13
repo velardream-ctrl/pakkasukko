@@ -70,6 +70,19 @@ $('textAppearance')?.addEventListener('toggle',()=>{if($('textAppearance').open)
 async function loadDistanceSettings(){try{const s=await request('/api/admin/distance-settings');$('distanceOrigin').value=s.origin;$('distanceLimit').value=s.dailyLimit;$('distanceEnabled').checked=s.enabled;$('distanceEnabled').disabled=!s.configured;$('distanceKeyStatus').textContent=s.configured?'Ключи подключены. Проверьте ограничения и квоты Google Cloud.':'Ключи пока не подключены. Сохранённые тарифы работают без карты.';}catch(e){status('distanceStatus',e.message,true);}}
 $('distanceSettings')?.addEventListener('toggle',()=>{if($('distanceSettings').open)loadDistanceSettings();});
 $('distanceForm').onsubmit=async e=>{e.preventDefault();try{await request('/api/admin/distance-settings','POST',{origin:$('distanceOrigin').value,enabled:$('distanceEnabled').checked,dailyLimit:$('distanceLimit').valueAsNumber});status('distanceStatus','Сохранено.');}catch(e){status('distanceStatus',e.message,true);}};
+const sampleKeys=new Map();
+$('sampleSend').onclick=async()=>{
+ const stage=$('sampleStage').value;
+ if(!sampleKeys.has(stage))sampleKeys.set(stage,crypto.randomUUID());
+ $('sampleSend').disabled=true;
+ $('sampleStage').disabled=true;
+ try{
+  await request('/api/admin/request-email-sample','POST',{stage,key:sampleKeys.get(stage)});
+  $('sampleStatus').textContent='Почтовый сервис принял письмо для администратора.';
+  sampleKeys.delete(stage);
+ }catch(e){$('sampleStatus').textContent=e.message;}
+ finally{$('sampleSend').disabled=false;$('sampleStage').disabled=false;}
+};
 async function reload(){
  try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);render();renderFare();renderPrepayments();renderPerformance();await reloadVideoOrders();await reloadInvoices();await reloadBookingState();return true;}
  catch(e){
@@ -469,7 +482,7 @@ function render(){
   preparation.append(editor);item.append(preparation);
   appendSubmittedAt(item,v.created_at);
   textBlock(item,'small','Заявка: '+v.id);
-  if(!v.final_status&&v.status==='pending')for(const [label,next,cls] of [...(JSON.parse(v.quote_snapshot||'{}').prepayment?.amount?[]:[['Подтвердить','confirmed','confirm']]),...(v.deposit_number?[]:[['Отклонить','declined','decline']])]){
+  if(!v.final_status&&v.status==='pending')for(const [label,next,cls] of [...(JSON.parse(v.quote_snapshot||'{}').prepayment?.amount?[]:[['Подтвердить визит','confirmed','confirm']]),...(v.deposit_number?[]:[['Отклонить','declined','decline']])]){
    button(item,label,async()=>{if(!confirm('Обработать заявку: '+label+'?'))return;try{await request('/api/admin/bookings/status','POST',{id:v.id,status:next});await reload();}catch(e){alert(e.message);}},cls);
   }
   if(!v.final_status&&['pending','confirmed'].includes(v.status)){

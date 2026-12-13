@@ -1,3 +1,4 @@
+import {requestEmail,siteUrl} from './request-email.js';
 import {dispatchReceipt,receiptStatusSql} from './booking-receipt-mail.js';
 import {readPublicReviews,reviewsAdmin} from './reviews.js';
 import {santaLetterEmail} from './santa-letter.js';
@@ -281,6 +282,16 @@ async function api(req,env,ctx,url){
    return reply({ok:true},200,{'Set-Cookie':'pakkasukko_session=; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=0'});
  }
  if(!await adminOK(req,env))return fail('Необходим вход владельца.',401);
+ if(path==='/api/admin/request-email-sample'&&method==='POST'){
+   const {stage,key}=await parse(req);
+   if(!['verify','confirmed'].includes(stage)||typeof key!=='string'||!/^[a-f0-9-]{36}$/.test(key))return fail('Проверьте выбранное письмо.',400);
+   if(!env.RESEND_API_KEY||!env.FROM_EMAIL||!env.OWNER_EMAIL)return fail('Проверьте настройки почты администратора.',503);
+   const message=requestEmail(stage,'Сказка для всей семьи',siteUrl+'/confirm-request.html#preview');
+   const sent=await fetch('https://api.resend.com/emails',{method:'POST',
+    headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'admin-sample/'+stage+'/'+key},
+    body:JSON.stringify({from:env.FROM_EMAIL,to:[env.OWNER_EMAIL],...message})});
+   return sent.ok?reply({ok:true}):fail('Не удалось подтвердить отправку. Повторите попытку.',502);
+ }
  if(path==='/api/admin/bookings/send-receipt'&&method==='POST'){
    const {id,stage,recipient}=await parse(req);
    if(!['verify','confirmed'].includes(stage))return fail('Неизвестный вид письма.');
