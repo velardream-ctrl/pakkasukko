@@ -1,4 +1,5 @@
 import {siteUrl} from './request-email.js';
+import {duoMeetingGuide} from '../docs/meeting-guide.js';
 
 const linkAge=15*60*1000, inviteAge=48*60*60*1000, sessionAge=7*24*60*60*1000;
 const hex=bytes=>Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
@@ -134,7 +135,10 @@ async function portalOrder(db,email,id){
  const bonus=await db.prepare(`SELECT a.code,c.expires FROM booking_bonuses a JOIN gift_codes c ON c.code=a.code
   WHERE a.source_booking_id=? AND a.expires_unix>unixepoch('now') AND c.state='gifted'
   AND NOT EXISTS(SELECT 1 FROM gift_redemptions r WHERE r.code=a.code)`).bind(id).first();
- return {...row,bonus:bonus||null,notes:await orderNotes(db,id)};
+ const notes=await orderNotes(db,id);
+ const setting=row.cast==='Дед Мороз и Снегурочка'&&!row.final_status&&['pending','confirmed'].includes(row.status)&&!notes.some(note=>note.kind==='meeting')
+  ?await db.prepare("SELECT value FROM booking_settings WHERE key='portal_duo_meeting_guide'").first():null;
+ return {...row,bonus:bonus||null,notes,standard_meeting_guide:setting?.value==='true'?duoMeetingGuide:null};
 }
 async function orderNotes(db,id){
  const rows=await db.prepare('SELECT id,author,kind,body,created_at FROM portal_order_notes WHERE booking_id=? ORDER BY created_at,id LIMIT 160').bind(id).all();

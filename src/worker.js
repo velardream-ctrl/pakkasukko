@@ -298,6 +298,16 @@ async function api(req,env,ctx,url){
    return reply({ok:true},200,{'Set-Cookie':'pakkasukko_session=; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=0'});
  }
  if(!await adminOK(req,env))return fail('Необходим вход владельца.',401);
+ if(path==='/api/admin/portal-meeting-settings'){
+  const key='portal_duo_meeting_guide';
+  if(method==='GET')return reply({enabled:await setting(env,key)==='true'});
+  if(method==='POST'){
+   const body=await parse(req);
+   if(typeof body?.enabled!=='boolean')return fail('Укажите, показывать ли стандартную инструкцию.');
+   await setSetting(env,key,String(body.enabled));
+   return reply({enabled:body.enabled});
+  }
+ }
  if(path==='/api/admin/bookings/customer-notes')return ownerPortalNotes(req,env.DB,url,{parse,reply,fail});
  if(path==='/api/admin/bookings/portal-invite'&&method==='POST')return inviteToPortal(req,env,{parse,reply,fail,send:sendEmail,limit:rateLimit});
  if(path==='/api/admin/request-email-sample'&&method==='POST'){

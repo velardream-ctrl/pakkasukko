@@ -97,7 +97,9 @@ function drawOrder(order,focus){
  }
  const meeting=order.notes.filter(n=>n.kind==='meeting');
  const updates=order.notes.filter(n=>n.kind!=='meeting');
- $('meetingPanel').hidden=meeting.length===0;$('meetingNotes').replaceChildren(...meeting.map(noteCard));
+ const standard=order.standard_meeting_guide;
+ $('meetingPanel').hidden=meeting.length===0&&!standard;
+ $('meetingNotes').replaceChildren(...(meeting.length?meeting.map(noteCard):standard?[line('div',standard,'message')]:[]));
  $('notes').replaceChildren(...updates.map(noteCard));$('noNotes').hidden=updates.length!==0;
  $('wishForm').hidden=Boolean(order.final_status)||!['pending','confirmed'].includes(order.status);
  if(focus)$('program').focus();

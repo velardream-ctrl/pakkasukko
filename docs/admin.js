@@ -1,5 +1,6 @@
 import {checkAdminRelease} from './admin-update.js?v=1';
-import {appendCustomerNotes} from './customer-notes-admin.js?v=1';
+import {appendCustomerNotes} from './customer-notes-admin.js?v=2';
+import {duoMeetingGuide} from './meeting-guide.js?v=1';
 import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,appendBookingEmailStatus} from './admin-shell.js?v=7';
 import {mountMailbox} from './mailbox-admin.js?v=2';
 import {giftKinds} from './gift-codes.js';
@@ -90,7 +91,7 @@ $('sampleSend').onclick=async()=>{
  finally{$('sampleSend').disabled=false;$('sampleTheme').disabled=$('sampleStage').disabled=false;}
 };
 async function reload(){
- try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);mailbox.refresh();render();renderFare();renderPrepayments();renderPerformance();await reloadVideoOrders();await reloadInvoices();await reloadBookingState();return true;}
+ try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);mailbox.refresh();render();renderFare();renderPrepayments();renderPerformance();await reloadVideoOrders();await reloadInvoices();await reloadBookingState();await reloadMeetingSettings();return true;}
  catch(e){
   if(e.status===401||!state){
    $('dashboard').classList.add('hidden');$('adminLoginTitle').classList.remove('hidden');$('loginBox').classList.remove('hidden');$('logout').classList.add('hidden');
@@ -391,6 +392,24 @@ $('fareForm').onsubmit=async event=>{
  const fares={...state.fares,fuel:$('fareFuel').valueAsNumber,consumption:$('fareConsumption').valueAsNumber,km,routes,prepayments:{...(state.fares.prepayments||{enabled:true,dueDays:14,defaultRule:{mode:'fixed',percent:0,amount:5000}}),rules:Object.fromEntries(Object.entries(state.fares.prepayments?.rules||{}).filter(([city])=>Object.hasOwn(km,city)))}};
  try{await request('/api/admin/travel-fare','POST',fares);state.fares=fares;renderPrepayments();status('fareStatus','Тариф сохранён. Города автоматически обновятся на главной странице и в форме бронирования.');}
  catch(e){status('fareStatus',e.message,true);}
+};
+let savingMeetingGuide=false;
+$('portalDuoGuidePreview').textContent=duoMeetingGuide;
+async function reloadMeetingSettings(){
+ try{
+  const result=await request('/api/admin/portal-meeting-settings');
+  if(!savingMeetingGuide){$('portalDuoGuide').checked=result.enabled;$('portalDuoGuide').disabled=false;}
+ }catch(error){status('portalDuoGuideStatus',error.message,true);}
+}
+$('portalDuoGuide').onchange=async event=>{
+ const control=event.currentTarget,wanted=control.checked;
+ savingMeetingGuide=true;control.disabled=true;
+ try{
+  const result=await request('/api/admin/portal-meeting-settings','POST',{enabled:wanted});
+  control.checked=result.enabled;
+  status('portalDuoGuideStatus',result.enabled?'Стандартная инструкция включена.':'Стандартная инструкция выключена.');
+ }catch(error){control.checked=!wanted;status('portalDuoGuideStatus',error.message,true);}
+ finally{savingMeetingGuide=false;control.disabled=false;}
 };
 let savingBookingEmail=false;
 async function reloadBookingState(){
