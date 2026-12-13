@@ -15,7 +15,8 @@ export function appendCustomerNotes(card,booking,request){
  const explain=make('p','Пожелания и правки клиента вступают в силу только после вашего согласования. Свои записи можно исправлять. Исходная заявка, время и стоимость не меняются. При добавлении или правке записи клиенту с подтверждённым email автоматически отправляется уведомление.');
  const proposalsFeed=make('section',undefined,'customer-wish-list');
  proposalsFeed.hidden=true;
- const activityLine=make('p');activityLine.hidden=true;
+ const activityLine=make('div',undefined,'customer-activity-banner');
+ activityLine.hidden=true;activityLine.setAttribute('role','status');
  const noticeLabel=state=>({sent:'Письмо передано почтовому сервису.',failed:'Письмо не отправилось. Дополнение сохранено в кабинете.',skipped:'Письмо не отправлено: email не подтверждён или заявка закрыта.'})[state]||'';
  const feed=make('div',undefined,'customer-note-feed');feed.setAttribute('aria-live','polite');
  const form=make('form');form.hidden=true;
@@ -39,7 +40,7 @@ export function appendCustomerNotes(card,booking,request){
  const load=make('button','Обновить переписку');load.type='button';
  const feedback=make('p','','status');feedback.setAttribute('role','status');
  form.append(kindLabel,example,bodyLabel,publish,feedback);
- panel.append(caption,explain);
+ panel.append(caption,activityLine,explain);
  if(booking.email&&!booking.portal_email_verified&&booking.receipt_stage!=='confirmed'&&!booking.final_status&&['pending','confirmed'].includes(booking.status)){
   const invite=make('button','Отправить приглашение в «Мои заявки»');invite.type='button';
   const delivery=make('p','','status');delivery.setAttribute('role','status');
@@ -52,13 +53,19 @@ export function appendCustomerNotes(card,booking,request){
   panel.append(invite,delivery);
  }
  let editing=false,reviewing=false;
- panel.append(activityLine,proposalsFeed,feed,load,form);
+ panel.append(proposalsFeed,feed,load,form);
  card.append(panel);
  function renderNotes(notes,proposals=[],activity){
   if(activity){
    activityLine.hidden=false;
    const stamp=value=>value&&!Number.isNaN(+new Date(value))?time.format(new Date(value)):'нет отметки';
-   activityLine.textContent='Последний вход: '+stamp(activity.signed_in_at)+' · Открытие этой заявки: '+stamp(activity.opened_at)+' (время Финляндии)';
+   const detail=(label,value)=>{
+    const part=make('span',undefined,'customer-activity-detail');
+    part.append(make('strong',label),doc.createTextNode(' '),make('span',stamp(value)));
+    return part;
+   };
+   activityLine.replaceChildren(detail('Последний вход:',activity.signed_in_at),
+    detail('Открытие этой заявки:',activity.opened_at),make('small','Время Финляндии'));
   }
   feed.replaceChildren();
   form.hidden=false;

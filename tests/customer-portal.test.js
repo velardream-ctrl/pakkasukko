@@ -483,3 +483,36 @@ test('notification opens only its own order, never the active account list on un
   assert.match(w.document.getElementById('status').textContent,/email из этой заявки/);
  }finally{w.close();}
 });
+
+test('owner sees Helsinki activity directly below the client section heading',async()=>{
+ const dom=new JSDOM('<article></article>',{url:'https://calendar.test/admin'});
+ const card=dom.window.document.querySelector('article');
+ try{
+  const request=async()=>({notes:[],wishProposals:[],activity:{signed_in_at:'2026-12-13T17:17:00Z',opened_at:'2026-12-13T17:18:00Z'}});
+  const panel=appendCustomerNotes(card,{id:crypto.randomUUID()},request);
+  panel.open=true;
+  const refresh=[...panel.querySelectorAll('button')].find(x=>x.textContent==='Обновить переписку');
+  await refresh.onclick();
+  const badge=panel.querySelector('summary').nextElementSibling;
+  assert.ok(badge.classList.contains('customer-activity-banner'));
+  assert.equal(badge.hidden,false);assert.equal(badge.getAttribute('role'),'status');
+  assert.match(badge.textContent,/Последний вход: 13\.12\.2026, 19:17/);
+  assert.match(badge.textContent,/Открытие этой заявки: 13\.12\.2026, 19:18/);
+  assert.match(badge.textContent,/Время Финляндии/);
+ }finally{dom.window.close();}
+});
+
+test('test email design remains available to the owner as a collapsed settings panel only',()=>{
+ const html=readFileSync(new URL('../docs/admin.html',import.meta.url),'utf8');
+ const dom=new JSDOM(html);
+ const {document}=dom.window;
+ const panel=document.querySelector('[data-admin-page="settings"] #mailTestPanel');
+ assert.equal(panel.tagName,'DETAILS');
+ assert.equal(panel.open,false);
+ assert.equal(panel.querySelector('summary').textContent,'Проверка писем');
+ assert.deepEqual([...panel.querySelector('#sampleTheme').options].map(option=>option.value),['light','dark']);
+ assert.equal(panel.querySelector('#sampleSend').type,'button');
+ assert.equal(document.querySelector('[data-admin-page="orders"] #mailTestPanel'),null);
+ assert.equal(document.querySelectorAll('#mailTestPanel').length,1);
+ dom.window.close();
+});
