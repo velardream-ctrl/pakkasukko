@@ -283,12 +283,13 @@ async function api(req,env,ctx,url){
  }
  if(!await adminOK(req,env))return fail('Необходим вход владельца.',401);
  if(path==='/api/admin/request-email-sample'&&method==='POST'){
-   const {stage,key}=await parse(req);
+   const {stage,key,theme='light'}=await parse(req);
+   if(!['light','dark'].includes(theme))return fail('Выберите оформление письма.',400);
    if(!['verify','confirmed'].includes(stage)||typeof key!=='string'||!/^[a-f0-9-]{36}$/.test(key))return fail('Проверьте выбранное письмо.',400);
    if(!env.RESEND_API_KEY||!env.FROM_EMAIL||!env.OWNER_EMAIL)return fail('Проверьте настройки почты администратора.',503);
-   const message=requestEmail(stage,'Сказка для всей семьи',siteUrl+'/confirm-request.html#preview');
+   const message=requestEmail(stage,'Сказка для всей семьи',siteUrl+'/confirm-request.html#preview',theme);
    const sent=await fetch('https://api.resend.com/emails',{method:'POST',
-    headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'admin-sample/'+stage+'/'+key},
+    headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'admin-sample/'+stage+'/'+theme+'/'+key},
     body:JSON.stringify({from:env.FROM_EMAIL,to:[env.OWNER_EMAIL],...message})});
    return sent.ok?reply({ok:true}):fail('Не удалось подтвердить отправку. Повторите попытку.',502);
  }
