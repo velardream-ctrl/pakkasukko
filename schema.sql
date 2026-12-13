@@ -20,6 +20,15 @@ CREATE TABLE IF NOT EXISTS messages (
  message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'unread',
  created_at TEXT NOT NULL
 );
+-- Additive mailbox metadata: messages received before this table remain in Inbox.
+CREATE TABLE IF NOT EXISTS mailbox_meta (
+ message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+ subject TEXT, attachment_count INTEGER NOT NULL DEFAULT 0,
+ folder TEXT NOT NULL DEFAULT 'inbox' CHECK(folder IN ('inbox','sent','spam','trash')),
+ restore_folder TEXT NOT NULL DEFAULT 'inbox' CHECK(restore_folder IN ('inbox','sent','spam'))
+);
+CREATE INDEX IF NOT EXISTS messages_created_idx ON messages(created_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS mailbox_meta_folder_idx ON mailbox_meta(folder,message_id);
 CREATE TABLE IF NOT EXISTS inbound_mail_receipts (id TEXT PRIMARY KEY, received_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS content (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS attempts (kind TEXT NOT NULL, ip_hash TEXT NOT NULL, created_at TEXT NOT NULL);

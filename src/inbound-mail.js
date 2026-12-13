@@ -70,14 +70,14 @@ export async function receiveMail(req,env,reply,fail,fetchMail=(...args)=>fetch(
   {selector:'img',format:'skip'},{selector:'a',options:{ignoreHref:true}},
   {selector:'style',format:'skip'},{selector:'script',format:'skip'}
  ]})).replace(/\u0000/g,'').trim();
- const attachmentNote=Array.isArray(message.attachments)&&message.attachments.length
-  ? '\n\nВложения: '+message.attachments.length+' (доступны в Resend).':'';
- const stored='Тема: '+subject+'\n\n'+(body.slice(0,50000)||'(без текста)')+(body.length>50000?'\n\nПродолжение доступно в Resend.':'')+attachmentNote;
+ const attachmentCount=Math.max(Array.isArray(message.attachments)?message.attachments.length:0,Array.isArray(event.data.attachments)?event.data.attachments.length:0);
+ const stored=(body.slice(0,50000)||'(без текста)')+(body.length>50000?'\n\nПродолжение доступно в Resend.':'');
  const receiptTime=Date.parse(String(message.created_at??''));
  const now=new Date().toISOString();
  const created=Number.isFinite(receiptTime)?new Date(receiptTime).toISOString():now;
  await env.DB.batch([
   env.DB.prepare("INSERT INTO messages(id,name,contact,message,status,created_at) SELECT ?,?,?,?,'unread',? WHERE NOT EXISTS (SELECT 1 FROM inbound_mail_receipts WHERE id=?) ON CONFLICT(id) DO NOTHING").bind(id,'Письмо на почту Деда Мороза',from,stored,created,id),
+  env.DB.prepare('INSERT INTO mailbox_meta(message_id,subject,attachment_count) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM messages WHERE id=?) ON CONFLICT(message_id) DO NOTHING').bind(id,subject,attachmentCount,id),
   env.DB.prepare('INSERT INTO inbound_mail_receipts(id,received_at) VALUES(?,?) ON CONFLICT(id) DO NOTHING').bind(id,now)
  ]);
  return reply({ok:true});

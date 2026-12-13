@@ -1,5 +1,6 @@
 import {checkAdminRelease} from './admin-update.js?v=1';
-import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,applyMessageFilter,messageFilterFromHash,appendSubmittedAt} from './admin-shell.js?v=5';
+import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt} from './admin-shell.js?v=6';
+import {mountMailbox} from './mailbox-admin.js?v=1';
 import {giftKinds} from './gift-codes.js';
 import {headingControls,introHeading} from './text-presentation.js';
 import {initial} from './site.js?v=70';
@@ -42,6 +43,9 @@ async function request(path,method='GET',data){
  let body;try{body=await r.json();}catch{const e=Error('Сервер бронирования ещё не подключён.');e.status=r.status;throw e;}
  if(!r.ok){const e=Error(body.error||'Ошибка сервера');e.status=r.status;throw e;}return body;
 }
+const mailbox=mountMailbox(document,window,request,unread=>{
+ if(state){state.unreadMessages=unread;updateAdminOverview(document,state);}
+});
 function status(id,message,isError=false){$(id).textContent=message;$(id).classList.toggle('error',isError);}
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);if(cls)node.className=cls;return node;}
 function textBlock(parent,tag,text,cls){const child=el(tag,text,cls);parent.append(child);return child;}
@@ -85,11 +89,11 @@ $('sampleSend').onclick=async()=>{
  finally{$('sampleSend').disabled=false;$('sampleTheme').disabled=$('sampleStage').disabled=false;}
 };
 async function reload(){
- try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);render();renderFare();renderPrepayments();renderPerformance();await reloadVideoOrders();await reloadInvoices();await reloadBookingState();return true;}
+ try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);mailbox.refresh();render();renderFare();renderPrepayments();renderPerformance();await reloadVideoOrders();await reloadInvoices();await reloadBookingState();return true;}
  catch(e){
   if(e.status===401||!state){
    $('dashboard').classList.add('hidden');$('adminLoginTitle').classList.remove('hidden');$('loginBox').classList.remove('hidden');$('logout').classList.add('hidden');
-   if(e.status===401){state=null;}else status('loginStatus',e.message,true);
+   if(e.status===401){state=null;mailbox.clear();}else status('loginStatus',e.message,true);
   }else updateStatus('Не удалось обновить данные: '+e.message,true);
   return false;
  }
@@ -429,7 +433,7 @@ function render(){
  const end=new Date(start);
  if(period==='month')end.setUTCMonth(end.getUTCMonth()+1);else end.setUTCDate(end.getUTCDate()+(period==='week'?7:1));
  const slots=state.slots.filter(s=>s.start_at<end.toISOString().slice(0,16)&&s.end_at>start.toISOString().slice(0,16));
- const s=$('slotList'),b=$('bookingList'),m=$('messageList');s.replaceChildren();b.replaceChildren();m.replaceChildren();
+ const s=$('slotList'),b=$('bookingList');s.replaceChildren();b.replaceChildren();
  if(!slots.length)textBlock(s,'p','Интервалы пока не добавлены.','muted');
  for(const slot of slots){
   const item=el('article',undefined,'record');textBlock(item,'h3',format(slot.start_at)+' — '+format(slot.end_at));
@@ -512,19 +516,6 @@ function render(){
  }
  applyOrderFilter(document,orderFilterFromHash(location.hash));
  
- for(const v of state.messages){
-  const item=el('article',undefined,'record');item.dataset.messageStatus=v.status;textBlock(item,'h3',v.name);
-  textBlock(item,'p','Контакт: '+v.contact);textBlock(item,'p',v.message);textBlock(item,'small',v.created_at+' · '+v.status);
-  if(v.status==='unread')button(item,'Отметить прочитанным',async()=>{try{await request('/api/admin/messages/read','POST',{id:v.id});await reload();}catch(e){alert(e.message);}});
-  const remove=button(item,'Удалить сообщение',async()=>{
-    if(!confirm('Удалить письмо от «'+v.name+'»? Восстановить его из админки нельзя.'))return;
-    remove.disabled=true;
-    try{await request('/api/admin/messages/delete','POST',{id:v.id});await reload();}
-    catch(e){alert(e.message);}finally{remove.disabled=false;}
-  },'decline');
-  m.append(item);
- }
- applyMessageFilter(document,messageFilterFromHash(location.hash));
 
 }
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();try{await request('/api/admin/login','POST',Object.fromEntries(new FormData(e.currentTarget)));$('loginForm').reset();status('loginStatus','');await reload();}catch(err){status('loginStatus',err.message,true);}});
@@ -607,9 +598,10 @@ $('santaLetterForm').addEventListener('submit',async event=>{
  button.disabled=true;
  status('santaLetterStatus','Отправляем письмо…');
  try{
-  await request('/api/admin/santa-letter/send','POST',fields);
+  const result=await request('/api/admin/santa-letter/send','POST',fields);
   form.reset();
-  status('santaLetterStatus','Почтовый сервис принял письмо.');
+  status('santaLetterStatus',result.saved===false?'Письмо отправлено, но копию не удалось сохранить в исходящих. Не отправляйте его повторно.':'Почтовый сервис принял письмо. Копия в исходящих.',result.saved===false);
+  mailbox.refresh();
  }catch(error){status('santaLetterStatus',error.message,true);}
  finally{button.disabled=false;}
 });

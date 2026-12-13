@@ -44,7 +44,8 @@ test('signed email appears once as unread; an HTML-only letter is stored as plai
  const all=db.prepare('SELECT * FROM messages').all();
  assert.equal(all.length,1);assert.equal(called,1);
  assert.equal(all[0].status,'unread');assert.equal(all[0].contact,'Example <parent@example.test>');
- assert.match(all[0].message,/Тема: Привет\n\nПисьмо Деду Морозу/);
+ assert.equal(db.prepare('SELECT subject FROM mailbox_meta').get().subject,'Привет');
+ assert.match(all[0].message,/Письмо Деду Морозу/);
  assert.doesNotMatch(all[0].message,/<|track/);
  db.exec('DELETE FROM messages');
  await run();assert.equal(db.prepare('SELECT * FROM messages').all().length,0);
