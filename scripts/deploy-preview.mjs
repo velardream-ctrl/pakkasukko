@@ -98,7 +98,12 @@ try{
  if(!bookingResponse.ok||typeof booking?.enabled!=='boolean'||!Array.isArray(booking.missing))throw Error('Owner booking readiness API not ready: HTTP '+bookingResponse.status);
  const dashboardResponse=await owner.request('/api/admin/dashboard');
  const dashboard=await dashboardResponse.json().catch(()=>null);
- if(!dashboardResponse.ok||!Array.isArray(dashboard?.bookings)||!Array.isArray(dashboard?.slots)||!Array.isArray(dashboard?.messages))throw Error('Owner dashboard check failed: HTTP '+dashboardResponse.status);
+ if(!dashboardResponse.ok||!Array.isArray(dashboard?.bookings)||!Array.isArray(dashboard?.slots)||!Number.isSafeInteger(dashboard?.unreadMessages))throw Error('Owner dashboard check failed: HTTP '+dashboardResponse.status);
+ const mailboxResponse=await owner.request('/api/admin/messages/list?folder=inbox');
+ const mailbox=await mailboxResponse.json().catch(()=>null);
+ if(!mailboxResponse.ok||!Array.isArray(mailbox?.messages)||!Number.isSafeInteger(mailbox?.total)||!Number.isSafeInteger(mailbox?.unread)||mailbox.messages.some(item=>!item.id||typeof item.subject!=='string'||Object.hasOwn(item,'message')))throw Error('Owner inbox list check failed: HTTP '+mailboxResponse.status);
+ const privateMailbox=await fetch(url+'/api/admin/messages/list?folder=inbox',{cache:'no-store'});
+ if(privateMailbox.status!==401)throw Error('Owner inbox must not be visible without login.');
  console.log('Owner dashboard data ready.');
  // Read-only smoke checks: no test bookings, real transfers or settings changes.
  let advanceReady=false;
