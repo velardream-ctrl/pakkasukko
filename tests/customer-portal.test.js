@@ -501,3 +501,18 @@ test('owner sees Helsinki activity directly below the client section heading',as
   assert.match(badge.textContent,/Время Финляндии/);
  }finally{dom.window.close();}
 });
+
+test('test email design remains available to the owner as a collapsed settings panel only',()=>{
+ const html=readFileSync(new URL('../docs/admin.html',import.meta.url),'utf8');
+ const dom=new JSDOM(html);
+ const {document}=dom.window;
+ const panel=document.querySelector('[data-admin-page="settings"] #mailTestPanel');
+ assert.equal(panel.tagName,'DETAILS');
+ assert.equal(panel.open,false);
+ assert.equal(panel.querySelector('summary').textContent,'Проверка писем');
+ assert.deepEqual([...panel.querySelector('#sampleTheme').options].map(option=>option.value),['light','dark']);
+ assert.equal(panel.querySelector('#sampleSend').type,'button');
+ assert.equal(document.querySelector('[data-admin-page="orders"] #mailTestPanel'),null);
+ assert.equal(document.querySelectorAll('#mailTestPanel').length,1);
+ dom.window.close();
+});
