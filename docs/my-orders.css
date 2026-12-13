@@ -35,3 +35,9 @@ dt{font-weight:650;min-width:0;overflow-wrap:anywhere}dd{min-width:0;margin:0;ov
 .status-pills{display:flex;flex-wrap:wrap;gap:7px}
 
 @media (max-width:520px){dl{grid-template-columns:minmax(0,.88fr) minmax(0,1.24fr);column-gap:14px;row-gap:7px}}
+
+.portal-price{margin:16px 0;padding:16px;border:1px solid #d5bd85;border-radius:12px;background:#fcf4dc}
+.portal-price h3{margin:0;color:#453817}
+.portal-price p{margin:4px 0}
+.portal-price .price-value{font-size:clamp(1.65rem,6vw,2.4rem);font-weight:780;line-height:1.15;color:#192f3e}
+.portal-price button{margin:8px 8px 0 0}

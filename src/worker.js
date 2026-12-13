@@ -1,3 +1,5 @@
+import {ownerBookingPrice} from './customer-price.js';
+import {ownerTripGroup} from './trip-cost.js';
 import {receiveMail} from './inbound-mail.js';
 import {customerAPI,ownerPortalNotes,inviteToPortal} from './customer-portal.js';
 import {listMailbox,mailDetail,mailAction,markAllRead,unreadCount,saveSent,mailFiles} from './mailbox.js';
@@ -298,6 +300,8 @@ async function api(req,env,ctx,url){
    return reply({ok:true},200,{'Set-Cookie':'pakkasukko_session=; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=0'});
  }
  if(!await adminOK(req,env))return fail('Необходим вход владельца.',401);
+ if(path==='/api/admin/bookings/customer-price')return ownerBookingPrice(req,url,env.DB,{parse,reply,fail});
+ if(path==='/api/admin/bookings/trip-group')return ownerTripGroup(req,url,env.DB,{parse,reply,fail});
  if(path==='/api/admin/bookings/customer-notes')return ownerPortalNotes(req,env.DB,url,{parse,reply,fail});
  if(path==='/api/admin/bookings/portal-invite'&&method==='POST')return inviteToPortal(req,env,{parse,reply,fail,send:sendEmail,limit:rateLimit});
  if(path==='/api/admin/request-email-sample'&&method==='POST'){

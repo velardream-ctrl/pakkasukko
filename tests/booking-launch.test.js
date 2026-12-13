@@ -146,6 +146,28 @@ test('multiple times keep their own addresses, freeze a single trip and produce 
    const other=await (await request('bookings',{...payload,visits:[{slotId:third.id,address:'Third 3'}],quoteToken:token(false)})).json();
    const id=receipts[0].id;
    for(const v of [...receipts,...other.receipts])await request('admin/bookings/status',{id:v.id,status:'confirmed'});
+   // Same-date/city orders stay separate until the owner selects specific addresses.
+   const selection=await(await request('admin/bookings/trip-group?id='+id)).json();
+   assert.equal(selection.candidates.length,3);assert.equal(selection.candidates.filter(x=>x.linked).length,1);
+   const getPrice=async()=> (await (await request('admin/bookings/customer-price?id='+id)).json()).price;
+   assert.equal((await getPrice()).total_cents,5440);
+   const two=await request('admin/bookings/trip-group',{id,group:null,booking_ids:receipts.map(v=>v.id)});
+   assert.equal(two.status,200);
+   const twoGroup=await two.json();
+   assert.equal(twoGroup.candidates.filter(x=>x.linked).length,2);
+   assert.equal((await getPrice()).total_cents,5440);
+   const otherPrice=(await (await request('admin/bookings/customer-price?id='+other.receipts[0].id)).json()).price;
+   assert.equal(otherPrice.total_cents,5880);
+   const stale=await request('admin/bookings/trip-group',{id,group:null,booking_ids:[id]});
+   assert.equal(stale.status,409);
+   const updated=await request('admin/bookings/trip-group',{id,group:twoGroup.group,booking_ids:[...receipts,...other.receipts].map(v=>v.id)});
+   assert.equal(updated.status,200);
+   assert.equal((await getPrice()).total_cents,5294);
+   const amount=await request('admin/bookings/customer-price',{id,total_cents:5100});
+   assert.equal(amount.status,200);assert.equal((await amount.json()).price.due_cents,5100);
+   assert.equal((await request('admin/bookings/customer-price',{id,total_cents:null})).status,200);
+   assert.equal((await getPrice()).total_cents,5294);
+
    const draftSeller=await (await request('admin/billing/profile')).json();
    Object.assign(draftSeller,{address:'Test street',iban:'FI test',bic:'OKOYFIHH',vatRate:'0',vatNote:'Example only'});
    assert.equal((await request('admin/billing/profile',draftSeller)).status,200);
@@ -165,12 +187,16 @@ test('multiple times keep their own addresses, freeze a single trip and produce 
    Object.assign(seller,{address:'Test street',iban:'FI test',vatRate:'0',vatNote:'Example only'});
    assert.equal((await request('admin/billing/profile',seller)).status,200);
    const issue=()=>request('admin/billing/issue?id='+id,{buyer:'Buyer',address:'Test address',serviceFi:'Esiintymispalvelu – Joulupukin kotikäynti',serviceRu:'Выступление Деда Мороза на дому'});
+   assert.equal((await request('admin/bookings/customer-price',{id,total_cents:5200})).status,200);
    assert.equal((await issue()).status,200);await issue();
+   assert.equal((await request('admin/bookings/customer-price',{id,total_cents:5300})).status,409);
+   assert.equal((await getPrice()).total_cents,5200);
+   assert.equal((await getPrice()).source,'invoice');
    const invoices=sqlite.prepare('SELECT * FROM invoices').all();assert.equal(invoices.length,1);
-   assert.equal(JSON.parse(invoices[0].document).total,5294);assert.equal(JSON.parse(invoices[0].document).serviceFi,'Esiintymispalvelu – Joulupukin kotikäynti');
+   assert.equal(JSON.parse(invoices[0].document).total,5200);assert.equal(JSON.parse(invoices[0].document).serviceFi,'Esiintymispalvelu – Joulupukin kotikäynti');
    const view=await request('admin/billing/view?id='+id);
    assert.equal(view.status,200);assert.match(view.headers.get('content-type'),/text\/html/);
-   const html=await view.text();assert.ok(html.includes('52,94 €'));assert.ok(html.includes('Открыть PDF'));
+   const html=await view.text();assert.ok(html.includes('52,00 €'));assert.ok(html.includes('Согласованная корректировка'));assert.ok(html.includes('Открыть PDF'));
  }finally{globalThis.fetch=original;}
 });
 

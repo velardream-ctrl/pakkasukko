@@ -109,8 +109,47 @@ function proposalCard(entry){
  node.append(line('strong',header),line('small',instant(entry.reviewed_at||entry.created_at)),line('p',entry.body));
  return node;
 }
+const formatPrice=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'EUR'});
+const money=n=>formatPrice.format(n/100);
+function paintPrice(price,statusLine=''){
+ const panel=$('pricePanel');
+ panel.hidden=!price||price.source==='closed';
+ if(panel.hidden)return;
+ const title=price.source==='invoice'?'К оплате по счёту':'К оплате сейчас';
+ if($('priceLabel').textContent!==title)$('priceLabel').textContent=title;
+ const shown=price.due_cents==null?'Уточняется':money(price.due_cents);
+ if($('priceValue').textContent!==shown)$('priceValue').textContent=shown;
+ $('priceExplanation').textContent=({
+  invoice:'Сумма указана по выписанному счёту.',
+  manual:'Сумма уточнена Дедом Морозом.',
+  departure:'Расходы на дорогу зафиксированы.',
+  estimate:price.trip_may_change?'Текущая доля расходов на дорогу. Если состав поездки изменится, сумма обновится.':'Текущий расчёт. Если Дед Мороз объединит заказы в поездку, сумма может измениться.',
+  unknown:'Дед Мороз уточнит стоимость.'
+ })[price.source]||'';
+ $('pricePrepaid').textContent=price.prepaid_cents>0?'Предоплата учтена: '+money(price.prepaid_cents):'';
+ $('priceRefreshStatus').textContent=statusLine;
+}
+let priceReadInProgress=false;
+async function refreshPrice(interactive=false){
+ if(!selected||detail.hidden||priceReadInProgress)return;
+ const id=selected,version=view;
+ priceReadInProgress=true;$('refreshPrice').disabled=interactive;
+ try{
+  const result=await request('/order-price?id='+encodeURIComponent(id));
+  if(version===view&&selected===id)paintPrice(result.price,interactive?'Сумма обновлена.':'');
+ }catch(error){
+  if(version===view&&selected===id){
+   if([401,404].includes(error.status)){$('pricePanel').hidden=true;}
+   else $('priceRefreshStatus').textContent='Не удалось обновить сумму. Показан последний расчёт.';
+  }
+ }finally{priceReadInProgress=false;$('refreshPrice').disabled=false;}
+}
+$('refreshPrice').onclick=()=>refreshPrice(true);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPrice();});
+window.setInterval(()=>{if(!document.hidden)refreshPrice();},15000);
+
 function drawOrder(order,focus){
- mode('detail');say(status);
+ mode('detail');say(status);paintPrice(order.price);
  $('number').textContent='Заявка № '+order.id.slice(0,8).toUpperCase();
  $('program').textContent=order.service;
  const [caption,mood]=label(order);

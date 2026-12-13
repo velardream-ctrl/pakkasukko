@@ -67,6 +67,14 @@ test('one-use sign-in isolates email identities and owner can correct own notes 
   const cards=(await (await req('customer/orders',undefined,alice)).json()).orders;
   assert.deepEqual(new Set(cards.map(row=>row.id)),new Set([a,sibling]));
   assert.equal((await req('customer/order?id='+b,undefined,alice)).status,404);
+  assert.equal((await req('customer/order-price?id='+b,undefined,alice)).status,404);
+  assert.equal((await req('customer/order-price?id='+a)).status,401);
+  assert.equal((await req('admin/bookings/customer-price',{id:a,total_cents:12984},alice)).status,401);
+  sql.prepare("UPDATE booking_quotes SET snapshot=json_set(snapshot,'$.total',12984,'$.base',8000,'$.travel',4984) WHERE booking_id=?").run(a);
+  const ownPrice=await req('customer/order-price?id='+a,undefined,alice);
+  assert.equal(ownPrice.status,200);
+  assert.deepEqual((await ownPrice.json()).price,{total_cents:12984,due_cents:12984,prepaid_cents:0,source:'estimate',trip_may_change:false});
+
   assert.equal((await req('customer/order?id='+unseen,undefined,alice)).status,404);
   assert.equal((await req('customer/add-note',{id:b,body:'Другой заказ'},alice)).status,404);
   const admin=cookie(await req('admin/login',{password:env.ADMIN_PASSWORD}));
