@@ -11,21 +11,24 @@ export function bookingBonusCalendar(now=new Date()){
  return {stamp,expires:year+'-12-31',cutoff};
 }
 
-// Issue only on the owner's explicit acknowledgement of full payment. A completed
-// source booking can produce exactly one bonus, even when it used a friend's code.
+// The owner can activate one gift for a confirmed booking, independently of
+// the visit or payment. Confirming a booking alone does not issue gifts in bulk.
 export async function issueBookingBonus(db,bookingId,now=new Date()){
- const {stamp,expires,cutoff}=bookingBonusCalendar(now);
+ const {expires,cutoff}=bookingBonusCalendar(now);
  const code='BONUS-'+crypto.randomUUID().replaceAll('-','').slice(0,20).toUpperCase();
  await db.batch([
   db.prepare(`INSERT INTO gift_codes(code,kind,value,state,expires,created_at)
    SELECT ?,'fixed',500,'gifted',?,? FROM bookings b
-   JOIN booking_details d ON d.booking_id=b.id JOIN slots s ON s.id=b.slot_id
-   WHERE b.id=? AND b.status='confirmed' AND d.final_status='completed' AND s.end_at<=?
+   LEFT JOIN booking_details d ON d.booking_id=b.id
+   WHERE b.id=? AND b.status='confirmed' AND (d.final_status IS NULL OR d.final_status='completed')
+   AND trim(COALESCE(b.email,''))<>''
    AND NOT EXISTS (SELECT 1 FROM booking_bonuses WHERE source_booking_id=b.id)`)
-   .bind(code,expires,now.toISOString(),bookingId,stamp),
+   .bind(code,expires,now.toISOString(),bookingId),
   db.prepare(`INSERT INTO booking_bonuses(source_booking_id,code,expires_unix)
    SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM gift_codes WHERE code=?)`).bind(bookingId,code,cutoff,code)
  ]);
  return db.prepare(`SELECT a.code,c.expires,c.state FROM booking_bonuses a
-  JOIN gift_codes c ON c.code=a.code WHERE a.source_booking_id=?`).bind(bookingId).first();
+  JOIN gift_codes c ON c.code=a.code JOIN bookings b ON b.id=a.source_booking_id
+  LEFT JOIN booking_details d ON d.booking_id=b.id
+  WHERE b.id=? AND b.status='confirmed' AND (d.final_status IS NULL OR d.final_status='completed')`).bind(bookingId).first();
 }

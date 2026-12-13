@@ -239,6 +239,23 @@ WHEN EXISTS(SELECT 1 FROM booking_bonuses a WHERE a.code=NEW.code AND a.expires_
 BEGIN
  SELECT RAISE(ABORT,'gift code unavailable');
 END;
+-- A friend's booking must use another email. Repeat both identity and source
+-- checks atomically with the redemption, after the recipient booking is inserted.
+CREATE TRIGGER IF NOT EXISTS booking_bonus_friend_only
+BEFORE INSERT ON gift_redemptions
+WHEN EXISTS(SELECT 1 FROM booking_bonuses a WHERE a.code=NEW.code)
+ AND NOT EXISTS (
+  SELECT 1 FROM booking_bonuses a
+  JOIN bookings source ON source.id=a.source_booking_id
+  JOIN bookings recipient ON recipient.id=NEW.booking_id
+  LEFT JOIN booking_details d ON d.booking_id=source.id
+  WHERE a.code=NEW.code AND source.status='confirmed' AND COALESCE(d.final_status,'')<>'cancelled'
+  AND trim(COALESCE(recipient.email,''))<>''
+  AND lower(trim(COALESCE(source.email,'')))<>lower(trim(recipient.email))
+ )
+BEGIN
+ SELECT RAISE(ABORT,'gift code unavailable');
+END;
 -- Return only loyalty discounts after a rejected or cancelled reservation.
 CREATE TRIGGER IF NOT EXISTS booking_bonus_release_on_declined
 AFTER UPDATE OF status ON bookings WHEN NEW.status='declined'

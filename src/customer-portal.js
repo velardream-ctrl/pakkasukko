@@ -133,7 +133,8 @@ async function portalOrder(db,email,id){
  if(!row)return null;
  const bonus=await db.prepare(`SELECT a.code,c.expires FROM booking_bonuses a JOIN gift_codes c ON c.code=a.code
   WHERE a.source_booking_id=? AND a.expires_unix>unixepoch('now') AND c.state='gifted'
-  AND NOT EXISTS(SELECT 1 FROM gift_redemptions r WHERE r.code=a.code)`).bind(id).first();
+  AND ?='confirmed' AND COALESCE(?,'')<>'cancelled'
+  AND NOT EXISTS(SELECT 1 FROM gift_redemptions r WHERE r.code=a.code)`).bind(id,row.status,row.final_status).first();
  return {...row,bonus:bonus||null,notes:await orderNotes(db,id)};
 }
 async function orderNotes(db,id){

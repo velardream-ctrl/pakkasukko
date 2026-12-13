@@ -92,7 +92,7 @@ function drawOrder(order,focus){
  say($('bonusStatus'));
  if(bonusCode){
   const expires=order.bonus.expires.split('-').reverse().join('.');
-  $('bonusExpiry').textContent='Один заказ, до '+expires+' включительно по времени Финляндии. Можно использовать самому или подарить другу.';
+  $('bonusExpiry').textContent='Один заказ, до '+expires+' включительно по времени Финляндии. Подарите его друзьям: код не действует на ваш заказ.';
   $('bonusText').value='Подарок от Pakkasukko: скидка 5 € на один заказ. Код '+bonusCode+'. Действует до '+expires+' включительно. Введите код при заказе: '+location.origin+'/#booking';
  }
  const meeting=order.notes.filter(n=>n.kind==='meeting');
