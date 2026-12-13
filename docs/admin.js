@@ -72,16 +72,17 @@ $('distanceSettings')?.addEventListener('toggle',()=>{if($('distanceSettings').o
 $('distanceForm').onsubmit=async e=>{e.preventDefault();try{await request('/api/admin/distance-settings','POST',{origin:$('distanceOrigin').value,enabled:$('distanceEnabled').checked,dailyLimit:$('distanceLimit').valueAsNumber});status('distanceStatus','Сохранено.');}catch(e){status('distanceStatus',e.message,true);}};
 const sampleKeys=new Map();
 $('sampleSend').onclick=async()=>{
- const stage=$('sampleStage').value;
- if(!sampleKeys.has(stage))sampleKeys.set(stage,crypto.randomUUID());
+ const stage=$('sampleStage').value,theme=$('sampleTheme').value;
+ const variant=stage+'/'+theme;
+ if(!sampleKeys.has(variant))sampleKeys.set(variant,crypto.randomUUID());
  $('sampleSend').disabled=true;
- $('sampleStage').disabled=true;
+ $('sampleTheme').disabled=$('sampleStage').disabled=true;
  try{
-  await request('/api/admin/request-email-sample','POST',{stage,key:sampleKeys.get(stage)});
+  await request('/api/admin/request-email-sample','POST',{stage,theme,key:sampleKeys.get(variant)});
   $('sampleStatus').textContent='Почтовый сервис принял письмо для администратора.';
-  sampleKeys.delete(stage);
+  sampleKeys.delete(variant);
  }catch(e){$('sampleStatus').textContent=e.message;}
- finally{$('sampleSend').disabled=false;$('sampleStage').disabled=false;}
+ finally{$('sampleSend').disabled=false;$('sampleTheme').disabled=$('sampleStage').disabled=false;}
 };
 async function reload(){
  try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);render();renderFare();renderPrepayments();renderPerformance();await reloadVideoOrders();await reloadInvoices();await reloadBookingState();return true;}
