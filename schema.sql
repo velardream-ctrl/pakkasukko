@@ -398,3 +398,29 @@ WHEN substr(NEW.old_start,1,10)<>substr(NEW.new_start,1,10)
 BEGIN
  DELETE FROM trip_group_members WHERE booking_id=NEW.booking_id;
 END;
+
+-- Cash receipts are immutable. Corrections get a new number and refer to the prior receipt.
+CREATE TABLE IF NOT EXISTS cash_receipts (
+ number INTEGER PRIMARY KEY AUTOINCREMENT, booking_id TEXT NOT NULL REFERENCES bookings(id),
+ replaces INTEGER UNIQUE REFERENCES cash_receipts(number), document TEXT NOT NULL,
+ cash_cents INTEGER NOT NULL CHECK(typeof(cash_cents)='integer' AND cash_cents>0),
+ issued_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cash_receipts_by_booking ON cash_receipts(booking_id,number DESC);
+CREATE TRIGGER IF NOT EXISTS cash_receipt_keep_original BEFORE UPDATE ON cash_receipts
+BEGIN SELECT RAISE(ABORT,'cash receipt is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS cash_receipt_prevent_delete BEFORE DELETE ON cash_receipts
+BEGIN SELECT RAISE(ABORT,'cash receipt is immutable'); END;
+-- Optional post-visit customer affirmation; independent of all payment data.
+CREATE TABLE IF NOT EXISTS customer_visit_acknowledgements (
+ booking_id TEXT PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
+ confirmed_at TEXT NOT NULL, statement_version TEXT NOT NULL DEFAULT 'visit-no-current-issues-v1'
+);
+CREATE TRIGGER IF NOT EXISTS customer_visit_ack_completed_only BEFORE INSERT ON customer_visit_acknowledgements
+WHEN NOT EXISTS (
+ SELECT 1 FROM bookings b JOIN booking_details d ON d.booking_id=b.id
+ WHERE b.id=NEW.booking_id AND b.status='confirmed' AND d.final_status='completed'
+)
+BEGIN SELECT RAISE(ABORT,'visit not completed'); END;
+CREATE TRIGGER IF NOT EXISTS customer_visit_ack_immutable BEFORE UPDATE ON customer_visit_acknowledgements
+BEGIN SELECT RAISE(ABORT,'visit acknowledgement is immutable'); END;

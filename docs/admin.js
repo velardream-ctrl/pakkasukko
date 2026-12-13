@@ -1,3 +1,4 @@
+import {appendCashReceipt} from './cash-receipt-admin.js?v=1';
 import {appendBookingPrice,appendTripGroup} from './booking-price-admin.js?v=1';
 import {checkAdminRelease} from './admin-update.js?v=1';
 import {appendCustomerNotes} from './customer-notes-admin.js?v=1-wish-approval';
@@ -533,6 +534,7 @@ function render(){
   if(v.message)textBlock(item,'p',v.message);
   appendCustomerNotes(item,v,request);
   appendBookingPrice(item,v,request);
+  appendCashReceipt(item,v,request);
   appendTripGroup(item,v,request);
   const preparation=el('details'),heading=el('summary','✎ Редактировать заказ · подготовка праздника');
   preparation.append(heading);

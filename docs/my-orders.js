@@ -111,16 +111,23 @@ function proposalCard(entry){
 }
 const formatPrice=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'EUR'});
 const money=n=>formatPrice.format(n/100);
+function paintCashLink(id,ready){
+ const box=$('cashReceipt'),link=$('downloadCashReceipt');
+ box.hidden=!ready;
+ if(ready)link.href=base+'/cash-receipt/pdf?id='+encodeURIComponent(id);
+ else link.removeAttribute('href');
+}
 function paintPrice(price,statusLine=''){
  const panel=$('pricePanel');
  panel.hidden=!price||price.source==='closed';
  if(panel.hidden)return;
- const title=price.source==='invoice'?'К оплате по счёту':'К оплате сейчас';
+ const title=price.source==='cash'?'Оплачено наличными':price.source==='invoice'?'К оплате по счёту':'К оплате сейчас';
  if($('priceLabel').textContent!==title)$('priceLabel').textContent=title;
- const shown=price.due_cents==null?'Уточняется':money(price.due_cents);
+ const shown=price.source==='cash'?money(price.cash_paid_cents):price.due_cents==null?'Уточняется':money(price.due_cents);
  if($('priceValue').textContent!==shown)$('priceValue').textContent=shown;
  $('priceExplanation').textContent=({
   invoice:'Сумма указана по выписанному счёту.',
+  cash:'Оплата подтверждена Дедом Морозом. Квитанцию можно скачать ниже.',
   manual:'Сумма уточнена Дедом Морозом.',
   departure:'Расходы на дорогу зафиксированы.',
   estimate:price.trip_may_change?'Текущая доля расходов на дорогу. Если состав поездки изменится, сумма обновится.':'Текущий расчёт. Если Дед Мороз объединит заказы в поездку, сумма может измениться.',
@@ -136,7 +143,7 @@ async function refreshPrice(interactive=false){
  priceReadInProgress=true;$('refreshPrice').disabled=interactive;
  try{
   const result=await request('/order-price?id='+encodeURIComponent(id));
-  if(version===view&&selected===id)paintPrice(result.price,interactive?'Сумма обновлена.':'');
+  if(version===view&&selected===id){paintPrice(result.price,interactive?'Сумма обновлена.':'');paintCashLink(id,result.price?.source==='cash');}
  }catch(error){
   if(version===view&&selected===id){
    if([401,404].includes(error.status)){$('pricePanel').hidden=true;}
@@ -148,8 +155,17 @@ $('refreshPrice').onclick=()=>refreshPrice(true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPrice();});
 window.setInterval(()=>{if(!document.hidden)refreshPrice();},15000);
 
+function drawVisitAcknowledgement(order){
+ const show=order?.status==='confirmed'&&order.final_status==='completed';
+ const confirmedAt=order?.visit_acknowledgement?.confirmed_at;
+ $('visitAckPanel').hidden=!show;
+ $('visitAckConfirm').hidden=Boolean(confirmedAt);
+ $('visitAckConfirm').disabled=false;
+ say($('visitAckStatus'),show&&confirmedAt?'Вы подтвердили, что визитом довольны: '+instant(confirmedAt)+' (Финляндия).':'');
+}
 function drawOrder(order,focus){
  mode('detail');say(status);paintPrice(order.price);
+ paintCashLink(order.id,Boolean(order.cash_receipt));drawVisitAcknowledgement(order);
  $('number').textContent='Заявка № '+order.id.slice(0,8).toUpperCase();
  $('program').textContent=order.service;
  const [caption,mood]=label(order);
@@ -201,6 +217,16 @@ async function open(id,{focus=false}={}){
   if(version===view)drawOrder(order,focus);
  }catch(error){if(version===view){if(error.status===401){selected=null;authScreen();}say(status,error.message,true);}}
 }
+$('visitAckConfirm').onclick=async()=>{
+ const id=selected, currentView=view, button=$('visitAckConfirm');
+ if(!id||button.hidden||button.disabled||$('visitAckPanel').hidden)return;
+ button.disabled=true;
+ try{
+  const {visit_acknowledgement}=await request('/acknowledge-visit',{id,acknowledged:true});
+  if(selected===id&&view===currentView)drawVisitAcknowledgement({status:'confirmed',final_status:'completed',visit_acknowledgement});
+ }catch(error){if(selected===id&&view===currentView)say($('visitAckStatus'),error.message,true);}
+ finally{if(selected===id&&view===currentView)button.disabled=false;}
+};
 $('copyBonus').onclick=async()=>{
  if(!bonusCode)return;
  try{await navigator.clipboard.writeText(bonusCode);say($('bonusStatus'),'Код скопирован.');}
@@ -221,7 +247,7 @@ $('linkLogin').onclick=async()=>{
  catch(error){say(status,error.message,true);}finally{button.disabled=false;}
 };
 $('logout').onclick=async()=>{
- try{await request('/logout',{});selected=null;view++;$('notes').replaceChildren();$('wishProposals').replaceChildren();$('wishDeadline').textContent='';$('meetingNotes').replaceChildren();$('details').replaceChildren();$('originalMessage').textContent='';$('wish').value='';$('bonusText').value='';bonusCode='';$('orders').replaceChildren();authScreen();say(status,'Вы вышли из личного кабинета.');}
+ try{await request('/logout',{});selected=null;view++;drawVisitAcknowledgement(null);paintCashLink('',false);$('notes').replaceChildren();$('wishProposals').replaceChildren();$('wishDeadline').textContent='';$('meetingNotes').replaceChildren();$('details').replaceChildren();$('originalMessage').textContent='';$('wish').value='';$('bonusText').value='';bonusCode='';$('orders').replaceChildren();authScreen();say(status,'Вы вышли из личного кабинета.');}
  catch(error){say(status,error.message,true);}
 };
 $('back').onclick=()=>{ $('wish').value='';say($('wishStatus'));showList(); };

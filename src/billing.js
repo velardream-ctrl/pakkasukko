@@ -8,7 +8,7 @@ const bookingSQL=`SELECT b.*,s.start_at,q.snapshot,d.final_status,t.participants
  LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id WHERE b.id=?`;
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki'}).format(new Date());
 export const profileDefaults={name:'Karjalas',owner:'Илья Дмитриев',businessId:'3445587-1',address:'',iban:'',bic:'',contact:'',vatRate:'',vatId:'',vatNote:'',terms:'14',logo:''};
-const readProfile=async db=>({...profileDefaults,...JSON.parse((await db.prepare("SELECT value FROM booking_settings WHERE key='billing_profile'").first())?.value||'{}')});
+export const readProfile=async db=>({...profileDefaults,...JSON.parse((await db.prepare("SELECT value FROM booking_settings WHERE key='billing_profile'").first())?.value||'{}')});
 function cents(value){return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=100000?Math.round(value*100):null;}
 export async function billing(req,env,path,reply){
  const db=env.DB,url=new URL(req.url),fail=(error,status=400)=>reply({error},status);
@@ -50,6 +50,7 @@ export async function billing(req,env,path,reply){
  const preview=path==='preview'||path==='preview-pdf';
  if((path==='issue'||preview)&&req.method==='POST'){
    if(!preview&&invoice)return reply({number:invoice.number});
+   if(await db.prepare('SELECT 1 FROM cash_receipts WHERE booking_id=? LIMIT 1').bind(id).first())return fail('Наличные уже подтверждены квитанцией. Счёт на оплату не выставляется.',409);
    if(b.status!=='confirmed'||b.final_status==='cancelled'||(!preview&&day()<b.start_at.slice(0,10)))return fail(preview?'Предпросмотр доступен для подтверждённого действующего заказа.':'Счёт доступен для подтверждённого действующего заказа с даты услуги.');
    const pendingTrip=!q.giftCoversTravel&&q.travel!=null&&!q.remote&&b.city!=='Kitee'&&b.share==null;
    if(!preview&&pendingTrip)return fail('Сначала нажмите «Зафиксировать выезд».');
@@ -80,7 +81,7 @@ export async function billing(req,env,path,reply){
      const bytes=await makePDF(doc,'TEST',env,url.origin);
      return new Response(bytes,{headers:{'Content-Type':'application/pdf','Content-Disposition':'inline; filename="Pakkasukko-TEST.pdf"','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
    }
-   await db.prepare("INSERT INTO invoices(booking_id,document) SELECT ?,? WHERE EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.id=? AND b.status='confirmed' AND COALESCE(d.final_status,'')!='cancelled' AND COALESCE((SELECT total_cents FROM booking_price_overrides WHERE booking_id=b.id),-1)=?) ON CONFLICT(booking_id) DO NOTHING").bind(id,JSON.stringify(doc),id,b.override_cents??-1).run();
+   await db.prepare("INSERT INTO invoices(booking_id,document) SELECT ?,? WHERE EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.id=? AND b.status='confirmed' AND COALESCE(d.final_status,'')!='cancelled' AND COALESCE((SELECT total_cents FROM booking_price_overrides WHERE booking_id=b.id),-1)=? AND NOT EXISTS(SELECT 1 FROM cash_receipts WHERE booking_id=b.id)) ON CONFLICT(booking_id) DO NOTHING").bind(id,JSON.stringify(doc),id,b.override_cents??-1).run();
    invoice=await db.prepare('SELECT number FROM invoices WHERE booking_id=?').bind(id).first();
    return invoice?reply({number:invoice.number}):fail('Заказ отменён или сумма изменилась. Обновите заявку.',409);
  }

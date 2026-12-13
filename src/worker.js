@@ -1,3 +1,4 @@
+import {ownerCashReceipt} from './cash-receipts.js';
 import {ownerBookingPrice} from './customer-price.js';
 import {ownerTripGroup} from './trip-cost.js';
 import {receiveMail} from './inbound-mail.js';
@@ -300,6 +301,7 @@ async function api(req,env,ctx,url){
    return reply({ok:true},200,{'Set-Cookie':'pakkasukko_session=; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=0'});
  }
  if(!await adminOK(req,env))return fail('Необходим вход владельца.',401);
+ if(path==='/api/admin/bookings/cash-receipt'||path==='/api/admin/bookings/cash-receipt/pdf')return ownerCashReceipt(req,env,url,{parse,reply,fail});
  if(path==='/api/admin/bookings/customer-price')return ownerBookingPrice(req,url,env.DB,{parse,reply,fail});
  if(path==='/api/admin/bookings/trip-group')return ownerTripGroup(req,url,env.DB,{parse,reply,fail});
  if(path==='/api/admin/bookings/customer-notes')return ownerPortalNotes(req,env.DB,url,{parse,reply,fail});
