@@ -1,3 +1,4 @@
+import {openPublicPageToSearch,publicSearchPage,searchDiscovery} from './public-search.js';
 import {ownerCashReceipt} from './cash-receipts.js';
 import {ownerBookingPrice} from './customer-price.js';
 import {ownerTripGroup} from './trip-cost.js';
@@ -31,7 +32,7 @@ import {musicAPI} from './music.js';
 import {reschedule} from './reschedule.js';
 import {published,editorAPI} from './editor.js';
 import {DEFAULT_CONTENT,clean,normalizeContent,validStamp,addMinutes,validateBooking,csvCell} from './validation.js';
-const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex,nofollow'};
 const reply=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{...headers,...extra}});
 const fail=(message,status=400)=>reply({error:message},status);
 const now=()=>new Date().toISOString();
@@ -628,6 +629,8 @@ async function api(req,env,ctx,url){
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
  try{
+  const discovery=searchDiscovery(url,req.method);
+  if(discovery)return discovery;
   if(url.pathname.startsWith('/api/')){
     if(!['GET','POST'].includes(req.method)&&!(req.method==='PATCH'&&url.pathname==='/api/admin/bookings/customer-notes'))return fail('Метод не разрешён.',405);
     const origin=req.headers.get('Origin');
@@ -642,7 +645,10 @@ export default {async fetch(req,env,ctx){
   const response=await env.ASSETS.fetch(req),h=new Headers(response.headers);
   if(['/admin','/admin.html','/my-orders','/my-orders.html'].includes(url.pathname))h.set('Cache-Control','no-store');
   if(['/admin.js','/my-orders.js'].includes(url.pathname))h.set('Cache-Control','no-cache');
-  h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','strict-origin-when-cross-origin');h.set('X-Frame-Options','DENY');h.set('X-Robots-Tag','noindex,nofollow');
-  return new Response(response.body,{status:response.status,headers:h});
+  h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','strict-origin-when-cross-origin');h.set('X-Frame-Options','DENY');
+  const searchable=publicSearchPage(url,response);
+  if(searchable)h.delete('X-Robots-Tag');else h.set('X-Robots-Tag','noindex,nofollow');
+  const page=new Response(response.body,{status:response.status,statusText:response.statusText,headers:h});
+  return searchable?openPublicPageToSearch(page,req.method):page;
  }catch(e){console.error('Pakkasukko server exception',e?.message);return fail('Ошибка обработки запроса.',500);}
 }};
