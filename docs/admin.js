@@ -508,7 +508,7 @@ function render(){
      });
     }
    }else{
-    textBlock(bonusBox,'p','Подтверждённый заказ даёт право активировать один код для друзей. Ждать визита или оплаты не нужно. Сумма этого заказа не изменится.');
+    textBlock(bonusBox,'p','При подтверждении новой заявки код для друзей добавляется автоматически. Если в этом заказе кода ещё нет, его можно активировать вручную. Сумма заказа не изменится.');
     const form=el('form');
     const issue=el('button','Активировать подарочный код на 5 €');issue.type='submit';form.append(issue);
     const feedback=textBlock(form,'p','','status');feedback.setAttribute('role','status');
