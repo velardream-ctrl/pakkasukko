@@ -22,6 +22,7 @@ import {approvedCity,validCityQuery,validPin,pinLink} from '../docs/city-distanc
 import {applyIntroCopy} from './intro-copy.js';
 import {applyCompetitiveTariffs,applyDoorstepTariffs} from './competitive-tariffs.js';
 import {bankProfile,autoAdvanceDocument,advanceStatements,expireBankHolds,publicAdvance,createAdvanceAccess} from './automatic-advance.js';
+import {ownerFinance} from './finance-archive.js';
 import {billing} from './billing.js';
 import {prepaymentsAPI} from './prepayment-api.js';
 import {stripeAdmin,stripeWebhook} from './stripe.js';
@@ -333,6 +334,7 @@ async function api(req,env,ctx,url){
    return reply({ok:true});
  }
  if(path==='/api/admin/reviews')return reviewsAdmin(method,env.DB,method==='POST'?await parse(req):null,reply,fail);
+ if(path.startsWith('/api/admin/finance/'))return ownerFinance(req,env.DB,url,{reply,fail});
  if(path.startsWith('/api/admin/billing/'))return billing(req,env,path.split('/').pop(),reply);
   if(path.startsWith('/api/admin/prepayments/'))return prepaymentsAPI(req,env,path.split('/').pop(),reply);
   if(path.startsWith('/api/admin/stripe/'))return stripeAdmin(req,env,path.split('/').pop(),reply);
@@ -413,11 +415,13 @@ async function api(req,env,ctx,url){
  }
  if(path.startsWith('/api/admin/video-orders/')&&method==='POST'&&['delete','untrash','restore','purge'].includes(path.split('/').pop())){
    const {id:input}=await parse(req),id=clean(input,80),action=path.split('/').pop();
+   if(action==='purge'&&await env.DB.prepare('SELECT 1 FROM finance_video_invoice_links WHERE video_order_id=?').bind(id).first())
+    return fail('Заказ связан со счётом. Документы нужно сохранить.',409);
    const commands={
     delete:["INSERT INTO video_order_trash(order_id,trashed_at) SELECT id,? FROM video_orders WHERE id=? AND status IN('cancelled','declined') ON CONFLICT DO NOTHING",[now(),id]],
     untrash:['DELETE FROM video_order_trash WHERE order_id=?',[id]],
     restore:["UPDATE video_orders SET status=CASE WHEN status='completed' THEN 'confirmed' ELSE 'pending' END WHERE id=? AND status IN('cancelled','declined','completed') AND NOT EXISTS(SELECT 1 FROM video_order_trash WHERE order_id=video_orders.id)",[id]],
-    purge:["DELETE FROM video_orders WHERE id=? AND status IN('cancelled','declined') AND EXISTS(SELECT 1 FROM video_order_trash WHERE order_id=video_orders.id)",[id]]
+    purge:["DELETE FROM video_orders WHERE id=? AND status IN('cancelled','declined') AND EXISTS(SELECT 1 FROM video_order_trash WHERE order_id=video_orders.id) AND NOT EXISTS(SELECT 1 FROM finance_video_invoice_links WHERE video_order_id=video_orders.id)",[id]]
    };
    const [sql,args]=commands[action];
    const r=await env.DB.prepare(sql).bind(...args).run();

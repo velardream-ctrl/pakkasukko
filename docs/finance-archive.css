@@ -1,0 +1,16 @@
+.admin-app .finance-period,
+.admin-app .finance-import-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
+.finance-period .admin-actions{align-self:end}
+.finance-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}
+.finance-totals>div{background:#f4f8fa;border:1px solid #d5e0e5;border-radius:12px;padding:12px;min-width:0}
+.finance-totals strong,.finance-totals span{display:block;overflow-wrap:anywhere}
+.finance-totals strong{color:#174939;font-size:clamp(17px,3vw,26px)}
+.finance-totals span{color:#3f5867;font-size:13px;font-weight:650}
+.finance-video-options{max-height:230px;overflow:auto;background:#f8fafb;border:1px solid #d5e0e5;border-radius:8px;padding:0 12px}
+.admin-app .admin-box .finance-check{display:flex;flex-direction:row;align-items:flex-start;gap:8px}
+.admin-app .admin-box .finance-check input{width:auto;min-height:0;margin-top:3px;flex:none}
+.finance-mark-paid{border-top:1px solid #d6e0e5;margin-top:10px;padding-top:8px}
+@media(max-width:620px){
+ .admin-app .finance-period,.admin-app .finance-import-fields{grid-template-columns:1fr}
+ .finance-totals{gap:5px}.finance-totals>div{padding:7px}.finance-totals span{font-size:11px}
+}

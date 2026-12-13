@@ -882,3 +882,56 @@ BEGIN
  INSERT INTO admin_live_revisions(category,version) VALUES('video',1)
  ON CONFLICT(category) DO UPDATE SET version=version+1;
 END;
+
+-- Private bookkeeping only. Importing or marking does not send anything to customers.
+CREATE TABLE IF NOT EXISTS finance_imports (
+ id TEXT PRIMARY KEY, number TEXT NOT NULL, number_key TEXT NOT NULL UNIQUE,
+ pdf_sha256 TEXT NOT NULL UNIQUE, pdf_base64 TEXT NOT NULL CHECK(length(pdf_base64) BETWEEN 16 AND 1398104),
+ buyer TEXT NOT NULL, issued_on TEXT NOT NULL,
+ amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents BETWEEN 1 AND 10000000),
+ created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS finance_video_invoice_links (
+ video_order_id TEXT PRIMARY KEY REFERENCES video_orders(id),
+ invoice_id TEXT NOT NULL REFERENCES finance_imports(id)
+);
+CREATE INDEX IF NOT EXISTS finance_video_invoice_links_invoice ON finance_video_invoice_links(invoice_id);
+CREATE TRIGGER IF NOT EXISTS finance_video_keep_document BEFORE DELETE ON video_orders
+WHEN EXISTS(SELECT 1 FROM finance_video_invoice_links WHERE video_order_id=OLD.id)
+BEGIN SELECT RAISE(ABORT,'video order financial lock'); END;
+CREATE TABLE IF NOT EXISTS finance_import_payments (
+ import_id TEXT PRIMARY KEY REFERENCES finance_imports(id),
+ paid_on TEXT, recorded_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS finance_final_bank_payments (
+ invoice_number INTEGER PRIMARY KEY REFERENCES invoices(number),
+ paid_on TEXT, recorded_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS finance_video_link_active BEFORE INSERT ON finance_video_invoice_links
+WHEN NOT EXISTS(SELECT 1 FROM video_orders WHERE id=NEW.video_order_id AND status NOT IN('cancelled','declined') AND NOT EXISTS(SELECT 1 FROM video_order_trash WHERE order_id=NEW.video_order_id))
+BEGIN SELECT RAISE(ABORT,'unavailable finance video'); END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_imports_insert AFTER INSERT ON finance_imports
+BEGIN INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1; END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_import_payment_insert AFTER INSERT ON finance_import_payments
+BEGIN INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1; END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_import_payment_update AFTER UPDATE ON finance_import_payments
+BEGIN INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1; END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_final_payment_insert AFTER INSERT ON finance_final_bank_payments
+BEGIN INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1; END;
+CREATE TRIGGER IF NOT EXISTS admin_live_finance_final_payment_update AFTER UPDATE ON finance_final_bank_payments
+BEGIN INSERT INTO admin_live_revisions(category,version) VALUES('finance',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1; END;
+
+-- Exact, owner-designated synthetic orders; no name/email heuristics and no changes to source records.
+CREATE TABLE IF NOT EXISTS finance_test_order_exclusions (
+ order_id TEXT PRIMARY KEY, reason TEXT NOT NULL
+);
+INSERT INTO finance_test_order_exclusions(order_id,reason) VALUES
+ ('c74040e4-3b25-4722-9022-20c0bc5e44e6','Ilya promo-code test'),
+ ('c0c9cf29-438b-468d-95f4-ce4aa02e38a2','Jessica confirmed gift test'),
+ ('22552dfa-507f-437c-b3e0-d079599c6c2d','Jessica pending/extra test')
+ ON CONFLICT DO NOTHING;

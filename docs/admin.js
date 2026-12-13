@@ -1,3 +1,4 @@
+import {mountFinanceArchive} from './finance-archive.js?v=1';
 import {appendOrderHistoryActions} from './order-history-admin.js?v=1';
 import {reconcileCards,localDraft,markControlValues} from './admin-live.js?v=1';
 import {appendCashReceipt} from './cash-receipt-admin.js?v=1';
@@ -67,7 +68,7 @@ async function refreshLive(){
    next.orders=String(versions.orders??0);lastOrdersRead=Date.now();
   }else if(!localDraft($('slotList'))&&$('slotList').dataset.refreshDeferred==='1')render({live:true});
   if(changed('video')&&!localDraft($('videoOrderList'))&&!$('videoOrderList').contains(document.activeElement)){await reloadVideoOrders();next.video=String(versions.video??0);}
-  if(changed('finance')){await reloadInvoices();next.finance=String(versions.finance??0);}
+  if(changed('finance')&&await reloadInvoices())next.finance=String(versions.finance??0);
   if(changed('mail')&&$('mailReader').hidden){await mailbox.refresh();next.mail=String(versions.mail??0);}
   if(epoch===refreshEpoch)liveVersions=next;
  }catch(error){
@@ -173,18 +174,8 @@ async function reloadVideoOrders(){
   applyOrderFilter(document,orderFilterFromHash(location.hash));
  });
 }
-async function reloadInvoices(){
- const box=$('invoiceList');box.replaceChildren();
- try{const {invoices}=await request('/api/admin/billing/list');if(!invoices.length)textBlock(box,'p','Счетов пока нет.');
- for(const i of invoices){const item=el('article',undefined,'record');textBlock(item,'h3','Счёт № '+i.number+' · '+i.buyer);textBlock(item,'p',i.issued+' · '+(i.total/100).toFixed(2)+' € · '+(i.sent_at?'Письмо принято почтовым сервисом':'Не отправлен'));const actions=el('div',undefined,'admin-actions');for(const [op,label] of [['view','Открыть счёт'],['pdf','Открыть PDF']]){const a=el('a',label);a.href='/api/admin/billing/'+op+'?id='+encodeURIComponent(i.id);actions.append(a);}item.append(actions);box.append(item);}
- }catch(e){textBlock(box,'p','Не удалось загрузить счета: '+e.message,'error');}
- try{const {prepayments}=await request('/api/admin/prepayments/list');
- for(const p of prepayments){const item=el('article',undefined,'record');textBlock(item,'h3','Авансовый счёт A-'+p.number+' · '+p.name);
- textBlock(item,'p',p.city+' · '+(p.amount/100).toFixed(2)+' € · '+({requested:'Ожидает оплаты',paid:'Оплачено',refunded:'Возвращено'}[p.status]||p.status));
- const actions=el('div',undefined,'admin-actions');for(const [op,label] of [['view','Открыть аванс'],['pdf','PDF']]){const link=el('a',label);link.href='/api/admin/prepayments/'+op+'?id='+encodeURIComponent(p.booking_id);actions.append(link);}item.append(actions);box.append(item);
- }
- }catch(e){textBlock(box,'p','Не удалось получить авансовые счета: '+e.message,'error');}
-}
+const financeArchive=mountFinanceArchive(document,window,request);
+async function reloadInvoices(){return financeArchive.reload();}
 function fareNumber(parent,title,value,max,step='0.01'){
  const label=el('label',title),input=el('input');
  Object.assign(input,{type:'number',min:'0',max:String(max),step,value,required:true});

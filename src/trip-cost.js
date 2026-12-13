@@ -14,6 +14,14 @@ const rankedTrip=common+`, ranked AS (SELECT e.id,e.cap,COUNT(*) OVER() AS n,
  FROM eligible e JOIN target t ON ${matches}
  AND (e.id=t.id OR (t.group_id IS NOT NULL AND e.group_id=t.group_id)))`;
 const shareExpr="MIN(cap,CAST(pool/n AS INTEGER)+(pos<=pool%n))";
+// The same provisional division for every eligible visit in a single aggregate query.
+export const financeTripSharesCTE=`WITH eligible AS (${eligible}), buckets AS (
+ SELECT id,cap,COUNT(*) OVER bucket AS n,
+ CASE WHEN group_id IS NULL OR COUNT(*) OVER bucket=1 THEN cap ELSE MIN(cost) OVER bucket END AS pool,
+ ROW_NUMBER() OVER(PARTITION BY substr(start_at,1,10),city,mode,COALESCE(group_id,id) ORDER BY start_at,id) AS pos
+ FROM eligible WINDOW bucket AS (PARTITION BY substr(start_at,1,10),city,mode,COALESCE(group_id,id))
+ ), estimated AS (SELECT id,${shareExpr} AS share FROM buckets)`;
+
 export const departureSQL=rankedTrip+`
  INSERT INTO trip_shares(booking_id,trip_id,participants,pool,share,departed)
  SELECT id,?,n,pool,${shareExpr},? FROM ranked`;
