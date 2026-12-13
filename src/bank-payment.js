@@ -22,7 +22,20 @@ export function virtualBankCode(iban,amount,reference,due){
  return '4'+iban.slice(2)+String(amount).padStart(8,'0')+'000'+reference.padStart(20,'0')+due.slice(2).replace(/-/g,'');
 }
 export function paymentData(d,number){
- if(!d.bankPayment||d.preview)return null;
+ if(d.preview)return null;
+ // Only explicitly enabled new final invoices; never retrofit issued legacy records.
+ if(d.finalBankPayment===true&&!d.advance){
+  const invoice=String(number);
+  if(!/^[1-9]\d{0,15}$/.test(invoice)||!Number.isSafeInteger(d.remaining)||d.remaining<1)return null;
+  const iban=String(d.seller?.iban||'').replace(/\s/g,'').toUpperCase();
+  const name=String(d.seller?.name||'').trim();
+  if(!name||!validFinnishIBAN(iban))return null;
+  const reference=finnishReference('84'+invoice);
+  try{
+   return {type:'final',reference,iban,name,barcode:virtualBankCode(iban,d.remaining,reference,d.due)};
+  }catch{return null;}
+ }
+ if(!d.bankPayment)return null;
  const match=/^A-([1-9]\d{0,15})$/.exec(String(number));
  if(!match)throw Error('Invalid advance number');
  const reference=finnishReference('83'+match[1]);

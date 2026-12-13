@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import worker from '../src/worker.js';
+import {paymentData} from '../src/bank-payment.js';
 import {defaultFare,quote,prices,prepaymentForVisit,visitQuote} from '../docs/fares.js';
 
 const schema=readFileSync(new URL('../schema.sql',import.meta.url),'utf8');
@@ -694,4 +695,42 @@ test('Santa letter requires an administrator and explains why test sender cannot
  const customer=await request('admin/santa-letter/send',letter);
  assert.equal(customer.status,502); // The configured sender reaches the same renderer for another recipient.
  assert.match((await customer.json()).error,/подготовить оформление/);
+});
+
+test('a newly issued bank invoice has a readable barcode for its remaining balance; preview has no payment code',async()=>{
+ const {env,sqlite,request,login}=fixture();
+ env.ASSETS={async fetch(req){
+  const pathname=new URL(req.url).pathname;
+  assert.ok(['/assets/invoice/font.ttf','/assets/pakkasukko-medallion.png'].includes(pathname));
+  return new Response(readFileSync(new URL('../docs'+pathname,import.meta.url)));
+ }};
+ const slot=crypto.randomUUID(),id=crypto.randomUUID();
+ sqlite.prepare("INSERT INTO slots(id,start_at,end_at,status,created_at) VALUES(?,'2026-01-03T11:00','2026-01-03T11:30','open','2026')").run(slot);
+ sqlite.prepare("INSERT INTO bookings(id,slot_id,status,service,name,phone,city,address,created_at,email) VALUES(?,?,'confirmed','home','Example Buyer','0000000000','Kitee','Example address','2026','buyer@example.test')").run(id,slot);
+ sqlite.prepare('INSERT INTO booking_quotes(booking_id,snapshot,summary) VALUES(?,?,?)').run(id,JSON.stringify({base:7500,total:7500,travel:0}),'Example');
+ sqlite.prepare("INSERT INTO prepayment_requests(booking_id,amount,status,document,issued_at,due_date) VALUES(?,3000,'paid','{}','2026-01-01','2026-01-02')").run(id);
+ await login();
+ const profile=await (await request('admin/billing/profile')).json();
+ Object.assign(profile,{name:'Example Seller',owner:'Fictitious Owner',businessId:'1234567-8',address:'Example seller address',iban:'FI0250004640001302',bic:'',vatRate:'0',vatNote:'Test only'});
+ assert.equal((await request('admin/billing/profile',profile)).status,200);
+ const draft=await request('admin/billing/preview?id='+id,{});
+ const draftHtml=await draft.text();
+ assert.match(draftHtml,/ТЕСТ — НЕ ОПЛАЧИВАТЬ/);
+ assert.doesNotMatch(draftHtml,/aria-label="Virtuaaliviivakoodi"|aria-label="Pankkiviivakoodi/);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM invoices').get().n,0);
+ const issue=await request('admin/billing/issue?id='+id,{});
+ assert.equal(issue.status,200);
+ const {number}=await issue.json();
+ const doc=JSON.parse(sqlite.prepare('SELECT document FROM invoices').get().document);
+ assert.equal(doc.total,7500);assert.equal(doc.advancePaid,3000);assert.equal(doc.remaining,4500);
+ const p=paymentData(doc,number);assert.equal(p.barcode.slice(17,25),'00004500');
+ const stored=await request('admin/billing/view?id='+id);
+ const view=await stored.text();
+ assert.match(view,/aria-label="Pankkiviivakoodi/);
+ assert.ok(view.includes(p.barcode));assert.ok(view.includes(p.reference));
+ const pdf=await request('admin/billing/pdf?id='+id);
+ assert.equal(pdf.status,200);assert.equal(pdf.headers.get('Content-Type'),'application/pdf');
+ const bytes=Buffer.from(await pdf.arrayBuffer());assert.equal(bytes.subarray(0,4).toString(),'%PDF');
+ if(process.env.BANK_CODE_QA_PDF)writeFileSync(process.env.BANK_CODE_QA_PDF,bytes);
+ if(process.env.BANK_CODE_QA_CODE)writeFileSync(process.env.BANK_CODE_QA_CODE,p.barcode);
 });
