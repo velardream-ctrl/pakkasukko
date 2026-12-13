@@ -2,7 +2,7 @@ import {ownerCashReceipt} from './cash-receipts.js';
 import {ownerBookingPrice} from './customer-price.js';
 import {ownerTripGroup} from './trip-cost.js';
 import {receiveMail} from './inbound-mail.js';
-import {customerAPI,ownerPortalNotes,inviteToPortal} from './customer-portal.js';
+import {customerAPI,ownerPortalNotes,inviteToPortal,beginPortalLogin,portalEmail} from './customer-portal.js';
 import {listMailbox,mailDetail,mailAction,markAllRead,unreadCount,saveSent,mailFiles} from './mailbox.js';
 import {requestEmail,siteUrl} from './request-email.js';
 import {dispatchReceipt,receiptStatusSql,bookingLinkKey} from './booking-receipt-mail.js';
@@ -171,6 +171,11 @@ async function api(req,env,ctx,url){
    if(row?.expires!==Number(deadline))return fail('Заявка не найдена.',404);
    const saved=await env.DB.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) SELECT ?,'confirmed',?,? WHERE EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.id=? AND b.status='pending' AND d.final_status IS NULL) ON CONFLICT DO NOTHING").bind(id,row.program,row.expires,id).run();
    if(!saved.meta.changes&&!await env.DB.prepare("SELECT 1 FROM booking_receipt_mail WHERE booking_id=? AND stage='confirmed'").bind(id).first())return fail('Заявка уже обработана владельцем.',409);
+   if(saved.meta.changes){
+    const customer=await env.DB.prepare('SELECT email FROM bookings WHERE id=?').bind(id).first();
+    const address=portalEmail(customer?.email);
+    if(address)ctx.waitUntil(beginPortalLogin(env,address,mac,sendEmail).catch(()=>console.warn('Pakkasukko could not email the customer sign-in link')));
+   }
    return reply({ok:true});
  }
  if(path==='/api/bookings'&&method==='POST'){
@@ -304,7 +309,7 @@ async function api(req,env,ctx,url){
  if(path==='/api/admin/bookings/cash-receipt'||path==='/api/admin/bookings/cash-receipt/pdf')return ownerCashReceipt(req,env,url,{parse,reply,fail});
  if(path==='/api/admin/bookings/customer-price')return ownerBookingPrice(req,url,env.DB,{parse,reply,fail});
  if(path==='/api/admin/bookings/trip-group')return ownerTripGroup(req,url,env.DB,{parse,reply,fail});
- if(path==='/api/admin/bookings/customer-notes')return ownerPortalNotes(req,env.DB,url,{parse,reply,fail});
+ if(path==='/api/admin/bookings/customer-notes')return ownerPortalNotes(req,env.DB,url,{parse,reply,fail,env,send:sendEmail});
  if(path==='/api/admin/bookings/portal-invite'&&method==='POST')return inviteToPortal(req,env,{parse,reply,fail,send:sendEmail,limit:rateLimit});
  if(path==='/api/admin/request-email-sample'&&method==='POST'){
    const {stage,key,theme='light'}=await parse(req);

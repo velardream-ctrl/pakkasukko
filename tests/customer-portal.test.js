@@ -106,9 +106,21 @@ test('one-use sign-in isolates email identities and owner can correct own notes 
   assert.doesNotMatch(JSON.stringify(order),/Скрытый|Админские|private|НЕ ПОКАЗЫВАТЬ/);
   assert.equal((await req('customer/order?id='+a,{message:'замена'},alice)).status,404);
   assert.throws(()=>sql.exec("UPDATE portal_order_notes SET body='перезапись'"),/append-only/);
-  const back=(await (await req('admin/bookings/customer-notes?id='+a,undefined,admin)).json()).notes;
+  const ownerInfo=await (await req('admin/bookings/customer-notes?id='+a,undefined,admin)).json();
+  assert.ok(ownerInfo.activity.signed_in_at);
+  assert.ok(ownerInfo.activity.opened_at);
+  const back=ownerInfo.notes;
   assert.equal(back.length,3);
   const own=back.find(x=>x.kind==='update'), wish=back.find(x=>x.kind==='wish');
+  assert.equal(own.acknowledged_at,null);
+  assert.equal(own.mail_state,'sent');
+  const ack=(noteId,version,id=a,auth=alice)=>req('customer/acknowledge-note',{id,noteId,version},auth);
+  assert.equal((await ack(own.id,own.version,b)).status,409);
+  assert.equal((await ack(wish.id,0)).status,409);
+  assert.equal((await ack(own.id,own.version,a,'')).status,401);
+  assert.equal((await ack(own.id,own.version)).status,200);
+  const marked=await (await req('admin/bookings/customer-notes?id='+a,undefined,admin)).json();
+  assert.ok(marked.notes.find(x=>x.id===own.id).acknowledged_at);
   const edit={id:a,noteId:own.id,version:own.version,body:'Окончательное время согласуем по телефону.'};
   const patch=(data,auth,requestOrigin)=>req('admin/bookings/customer-notes',data,auth,'192.0.2.1','PATCH',requestOrigin);
   assert.equal((await patch(edit,alice)).status,401);
@@ -126,7 +138,12 @@ test('one-use sign-in isolates email identities and owner can correct own notes 
   const current=(await (await req('customer/order?id='+a,undefined,alice)).json()).order.notes;
   assert.equal(current.length,3);assert.equal(current.find(x=>x.id===own.id).body,edit.body);
   assert.equal(current.find(x=>x.id===wish.id).body,wish.body);
-  assert.equal(Object.hasOwn(current.find(x=>x.id===own.id),'version'),false);
+  const visible=current.find(x=>x.id===own.id);
+  assert.equal(visible.version,saved.version);
+  assert.equal(visible.acknowledged_at,null,'new text requires a fresh acknowledgement');
+  assert.equal(Object.hasOwn(visible,'mail_state'),false);
+  assert.equal((await ack(own.id,own.version)).status,409);
+  assert.equal((await ack(own.id,saved.version)).status,200);
   assert.doesNotMatch(JSON.stringify(current),/Время согласуем ближе к дате/);
   assert.equal(sql.prepare('SELECT body FROM portal_order_notes WHERE id=?').get(own.id).body,own.body);
   assert.equal(sql.prepare('SELECT COUNT(*) n FROM portal_note_revisions').get().n,1);
@@ -182,7 +199,12 @@ test('one-use sign-in isolates email identities and owner can correct own notes 
   assert.equal(snapshot.wish_window.can_edit,false);assert.equal(snapshot.wish_window.visit_day,true);
   assert.equal((await req('customer/add-note',{id:a,noteId:wish.id,body:'Слишком поздно.'},alice)).status,409);
   assert.equal((await req('customer/add-note',{id:a,body:'Слишком поздно и для новых.'},alice)).status,409);
-  assert.equal(delivered.length,1); // Login link only; reviews are in the cabinet.
+  assert.equal(delivered.length,4); // One link, two posted notes and one changed note.
+  for(const mail of delivered.slice(1)){
+   assert.deepEqual(mail.to,['alice@example.test']);
+   assert.match(mail.subject,/Обновление по вашей заявке/);
+   assert.doesNotMatch(mail.text,/Подарки после звонка|согласуем по телефону|Ребёнок|my-orders#/);
+  }
   await req('customer/logout',{},alice);
   assert.equal((await req('customer/orders',undefined,alice)).status,401);
  }finally{globalThis.fetch=old;}
@@ -334,4 +356,130 @@ test('declined wishes can be explicitly corrected in the admin card',async()=>{
   assert.match(panel.querySelector('.customer-wish-list article').textContent,/Согласовано/);
   assert.equal(button().length,0);
  }finally{dom.window.close();}
+});
+
+
+test('mail failure leaves the addition available and an unverified order never receives updates',async()=>{
+ const {sql,seed,req,env}=fixture();
+ const a=seed({email:'verified@example.test',minute:'00',verified:true});
+ const b=seed({email:'unverified@example.test',minute:'01'});
+ const admin=cookie(await req('admin/login',{password:env.ADMIN_PASSWORD}));
+ const original=globalThis.fetch;
+ const sent=[];
+ globalThis.fetch=async (url,options)=>{
+  assert.equal(url,'https://api.resend.com/emails');
+  sent.push(JSON.parse(options.body));
+  return new Response('',{status:503});
+ };
+ try{
+  const path='admin/bookings/customer-notes';
+  const post=async id=>req(path,{id,kind:'meeting',body:'Новый текст.'},admin);
+  const aResponse=await post(a);
+  assert.equal(aResponse.status,201);
+  const {notes}=await aResponse.json();
+  assert.equal(notes[0].mail_state,'failed');assert.equal(notes[0].body,'Новый текст.');
+  assert.equal((await (await post(b)).json()).notes[0].mail_state,'skipped');
+  const same=await req(path,{id:a,noteId:notes[0].id,version:0,body:'Новый текст.'},admin,'192.0.2.1','PATCH');
+  assert.equal(same.status,200);
+  assert.equal(sent.length,1);assert.deepEqual(sent[0].to,['verified@example.test']);
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM portal_note_revisions').get().n,0);
+ }finally{globalThis.fetch=original;}
+});
+
+test('customer portal only confirms a specific addition when its button is pressed',async()=>{
+ const html=readFileSync(new URL('../docs/my-orders.html',import.meta.url),'utf8');
+ const js=readFileSync(new URL('../docs/my-orders.js',import.meta.url),'utf8');
+ const dom=new JSDOM(html,{url:'https://calendar.test/my-orders',runScripts:'outside-only'});
+ const {window:w}=dom;
+ const id=crypto.randomUUID(),noteId=crypto.randomUUID(),withoutReading=[];
+ w.fetch=async (path,options)=>{
+  if(path.includes('/orders?'))return Response.json({orders:[{id,service:'Праздник',status:'confirmed'}]});
+  if(path.includes('/order?'))return Response.json({order:{id,service:'Праздник',status:'confirmed',notes:[
+   {id:noteId,kind:'meeting',author:'owner',body:'Подготовьте ёлку.',created_at:'2026-12-13T16:00Z',version:7}
+  ]}});
+  if(path.endsWith('/acknowledge-note')){withoutReading.push(JSON.parse(options.body));return Response.json({ok:true});}
+  throw Error('Unexpected request: '+path);
+ };
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ try{
+  w.eval(js);await flush();
+  w.document.querySelector('.order-row').click();await flush();
+  assert.equal(withoutReading.length,0);
+  const control=w.document.querySelector('#meetingNotes button');
+  assert.match(control.textContent,/ознакомился/);
+  control.click();await flush();
+  assert.deepEqual(withoutReading,[{id,noteId,version:7}]);
+  assert.match(w.document.querySelector('#meetingNotes').textContent,/Ознакомление подтверждено/);
+ }finally{w.close();}
+});
+
+test('confirmation fallback shows explicit login even if another account has an active browser cookie',async()=>{
+ const html=readFileSync(new URL('../docs/my-orders.html',import.meta.url),'utf8');
+ const js=readFileSync(new URL('../docs/my-orders.js',import.meta.url),'utf8');
+ const confirm=readFileSync(new URL('../docs/confirm-request.html',import.meta.url),'utf8');
+ assert.match(confirm,/id="open-my-orders" href="\.\/my-orders\?login=1"/);
+ const dom=new JSDOM(html,{url:'https://calendar.test/my-orders?login=1',runScripts:'outside-only'});
+ const {window:w}=dom;
+ const called=[];
+ w.fetch=async (path,options)=>{
+  called.push([path,options.body]);
+  if(path.endsWith('/request-link'))return Response.json({ok:true});
+  return Response.json({orders:[{id:crypto.randomUUID(),service:'Другая сессия'}]});
+ };
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ try{
+  w.eval(js);await flush();
+  assert.equal(w.document.getElementById('loginPanel').hidden,false);
+  assert.equal(w.document.getElementById('listPanel').hidden,true);
+  assert.equal(called.length,0,'must not load orders under a previously signed-in account');
+  w.document.getElementById('email').value='ilya@example.test';
+  const form=w.document.getElementById('loginForm');
+  form.dispatchEvent(new w.SubmitEvent('submit',{submitter:form.querySelector('button'),cancelable:true}));
+  await flush();
+  assert.deepEqual(called,[['/api/customer/request-link','{"email":"ilya@example.test"}']]);
+ }finally{w.close();}
+});
+
+test('same browser switches session only with the second mailbox link and cannot use it to inspect the first account or admin',async()=>{
+ const {seed,req}=fixture();
+ const a=seed({email:'jessica@example.test',minute:'00',verified:true});
+ const b=seed({email:'ilya@example.test',minute:'01',verified:true});
+ const original=globalThis.fetch;
+ const sent=[];
+ globalThis.fetch=async (url,options)=>{
+  assert.equal(url,'https://api.resend.com/emails');sent.push(JSON.parse(options.body));
+  return Response.json({id:'synthetic'});
+ };
+ try{
+  await req('customer/request-link',{email:'jessica@example.test'});
+  const j=cookie(await req('customer/redeem',{token:takeToken(sent[0])}));
+  assert.equal((await req('customer/order?id='+b,undefined,j)).status,404);
+  await req('customer/request-link',{email:'ilya@example.test'},j);
+  assert.deepEqual(sent[1].to,['ilya@example.test']);
+  const before=await (await req('customer/orders',undefined,j)).json();
+  assert.equal(before.account_email,'jessica@example.test');
+  const i=cookie(await req('customer/redeem',{token:takeToken(sent[1])},j));
+  assert.ok(i);assert.notEqual(i,j);
+  const after=await (await req('customer/orders',undefined,i)).json();
+  assert.equal(after.account_email,'ilya@example.test');assert.deepEqual(after.orders.map(x=>x.id),[b]);
+  assert.equal((await req('customer/order?id='+a,undefined,i)).status,404);
+  assert.equal((await req('admin/dashboard',undefined,i)).status,401);
+ }finally{globalThis.fetch=original;}
+});
+
+test('notification opens only its own order, never the active account list on unauthorized access',async()=>{
+ const id=crypto.randomUUID();
+ const html=readFileSync(new URL('../docs/my-orders.html',import.meta.url),'utf8');
+ const js=readFileSync(new URL('../docs/my-orders.js',import.meta.url),'utf8');
+ const dom=new JSDOM(html,{url:'https://calendar.test/my-orders?order='+id,runScripts:'outside-only'});
+ const {window:w}=dom;
+ const called=[];
+ w.fetch=async path=>{called.push(path);return Response.json({error:'Заявка не найдена.'},{status:404});};
+ try{
+  w.eval(js);await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(called,['/api/customer/order?id='+id]);
+  assert.equal(w.document.getElementById('listPanel').hidden,true);
+  assert.equal(w.document.getElementById('loginPanel').hidden,false);
+  assert.match(w.document.getElementById('status').textContent,/email из этой заявки/);
+ }finally{w.close();}
 });
