@@ -1,3 +1,4 @@
+import {readBookingPrice} from './customer-price.js';
 import {siteUrl} from './request-email.js';
 import {listWishProposals,reviewWishProposal,submitWishProposal,wishWindow} from './customer-wishes.js';
 
@@ -139,7 +140,7 @@ async function portalOrder(db,email,id){
   AND NOT EXISTS(SELECT 1 FROM gift_redemptions r WHERE r.code=a.code)`).bind(id,row.status,row.final_status).first();
  const {friend_gift_eligible,...publicOrder}=row;
  return {...publicOrder,bonus:bonus||null,friend_gift_pending:Boolean(friend_gift_eligible)&&row.status==='pending'&&!row.final_status,
-  notes:await orderNotes(db,id),
+  price:await readBookingPrice(db,id),notes:await orderNotes(db,id),
   wish_window:wishWindow(row.start_at,row.status,row.final_status),wish_proposals:await listWishProposals(db,id)};
 }
 async function orderNotes(db,id,ownerView=false){
@@ -195,6 +196,13 @@ export async function customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send,lim
  if(path==='/api/customer/order'&&method==='GET'){
   const row=await portalOrder(env.DB,current.email,url.searchParams.get('id'));
   return row?reply({order:row}):fail('Заявка не найдена.',404);
+ }
+ if(path==='/api/customer/order-price'&&method==='GET'){
+  const id=url.searchParams.get('id');
+  if(!validId(id)||!await env.DB.prepare('SELECT 1'+bookingTables+' WHERE b.id=? AND '+owns).bind(id,current.email).first())
+   return fail('Заявка не найдена.',404);
+  const price=await readBookingPrice(env.DB,id);
+  return price?reply({price}):fail('Заявка не найдена.',404);
  }
  if(path==='/api/customer/add-note'&&method==='POST'){
   const data=await parse(req);

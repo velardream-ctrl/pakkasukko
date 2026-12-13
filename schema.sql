@@ -344,3 +344,57 @@ BEGIN
  INSERT INTO portal_order_notes(id,booking_id,author,kind,body,created_at)
  VALUES(NEW.id,NEW.booking_id,'client','wish',NEW.body,NEW.created_at);
 END;
+
+-- An agreed total may override the running estimate without changing the original quote.
+CREATE TABLE IF NOT EXISTS booking_price_overrides (
+ booking_id TEXT PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
+ total_cents INTEGER NOT NULL CHECK(typeof(total_cents)='integer' AND total_cents BETWEEN 0 AND 10000000),
+ updated_at TEXT NOT NULL
+);
+
+-- A trip is shared only after the owner has explicitly chosen the addresses.
+CREATE TABLE IF NOT EXISTS trip_group_changes (
+ id TEXT PRIMARY KEY, anchor_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+ expected_group TEXT, booking_ids TEXT NOT NULL, changed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS trip_group_members (
+ booking_id TEXT PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
+ group_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS trip_group_member_idx ON trip_group_members(group_id);
+CREATE TRIGGER IF NOT EXISTS trip_group_validate BEFORE INSERT ON trip_group_changes
+BEGIN
+ SELECT CASE WHEN NEW.expected_group IS NOT (SELECT group_id FROM trip_group_members WHERE booking_id=NEW.anchor_id)
+  OR NOT EXISTS(SELECT 1 FROM json_each(NEW.booking_ids) WHERE value=NEW.anchor_id)
+  OR (SELECT COUNT(*) FROM json_each(NEW.booking_ids))<>(SELECT COUNT(DISTINCT value) FROM json_each(NEW.booking_ids))
+  OR (SELECT COUNT(*) FROM json_each(NEW.booking_ids)) NOT BETWEEN 1 AND 30
+  OR EXISTS(SELECT 1 FROM trip_group_members g JOIN trip_shares t ON t.booking_id=g.booking_id WHERE g.group_id=NEW.expected_group)
+  OR EXISTS(
+   SELECT 1 FROM json_each(NEW.booking_ids) selected
+   WHERE NOT EXISTS(
+    SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id JOIN booking_quotes q ON q.booking_id=b.id
+    JOIN bookings anchor ON anchor.id=NEW.anchor_id JOIN slots a ON a.id=anchor.slot_id JOIN booking_quotes aq ON aq.booking_id=anchor.id
+    LEFT JOIN booking_details d ON d.booking_id=b.id LEFT JOIN trip_shares t ON t.booking_id=b.id
+    LEFT JOIN trip_group_members g ON g.booking_id=b.id
+    WHERE b.id=selected.value AND b.status='confirmed' AND d.final_status IS NULL AND t.booking_id IS NULL
+    AND b.city<>'Kitee' AND b.city=anchor.city AND substr(s.start_at,1,10)=substr(a.start_at,1,10)
+    AND json_extract(q.snapshot,'$.mode')=json_extract(aq.snapshot,'$.mode')
+    AND json_extract(q.snapshot,'$.remote')=0 AND json_extract(q.snapshot,'$.travel') IS NOT NULL
+    AND COALESCE(json_extract(q.snapshot,'$.giftCoversTravel'),0)=0
+    AND (g.group_id IS NULL OR g.group_id=NEW.expected_group)
+   )
+  ) THEN RAISE(ABORT,'trip group changed') END;
+END;
+CREATE TRIGGER IF NOT EXISTS trip_group_apply AFTER INSERT ON trip_group_changes
+BEGIN
+ DELETE FROM trip_group_members WHERE group_id=NEW.expected_group;
+ INSERT INTO trip_group_members(booking_id,group_id)
+ SELECT value,NEW.id FROM json_each(NEW.booking_ids)
+ WHERE json_array_length(NEW.booking_ids)>1;
+END;
+-- Moving the visit to another calendar day removes only that address from its trip.
+CREATE TRIGGER IF NOT EXISTS trip_group_unlink_on_day_move AFTER INSERT ON booking_moves
+WHEN substr(NEW.old_start,1,10)<>substr(NEW.new_start,1,10)
+BEGIN
+ DELETE FROM trip_group_members WHERE booking_id=NEW.booking_id;
+END;
