@@ -94,7 +94,13 @@ const sendOwnerEmail=(env,subject,body)=>sendEmail(env,env.OWNER_EMAIL,subject,b
 async function sendEmail(env,to,subject,body,origin,options){
  if(!to||!env.FROM_EMAIL||!env.RESEND_API_KEY)throw Error('Почта Resend ещё не настроена');
  const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(origin?await santaLetterEmail(env,origin,{from:env.FROM_EMAIL,to:[to],subject,text:body},options):{from:env.FROM_EMAIL,to:[to],subject,text:body})});
- if(!r.ok)throw Error('Сервис почты не принял сообщение (HTTP '+r.status+')');
+ if(!r.ok){
+  if(options?.required&&r.status===403){
+   const reason=String((await r.json().catch(()=>({}))).message||'');
+   if(/own email|testing emails|domain.*not verified/i.test(reason))throw Error('Resend ограничил отправку. Для писем другим получателям нужен подтверждённый в Resend домен и адрес отправителя FROM_EMAIL на этом домене.');
+  }
+  throw Error('Сервис почты не принял сообщение (HTTP '+r.status+')');
+ }
  return true;
 }
 async function emailOwner(env,subject,body){try{await sendOwnerEmail(env,subject,body);}catch(e){console.warn('Pakkasukko email notification failed:',e?.message);}}
@@ -334,7 +340,9 @@ async function api(req,env,ctx,url){
  }
  if(path==='/api/admin/santa-letter/send'&&method==='POST'){
    const input=await parse(req);
-   const email=clean(input.email,150),subject=clean(input.subject,150),message=String(input.message||'').trim();
+   const recipient=input.recipient??'address';
+   if(!['owner','address'].includes(recipient))return fail('Выберите получателя.');
+   const email=recipient==='owner'?env.OWNER_EMAIL:clean(input.email,150),subject=clean(input.subject,150),message=String(input.message||'').trim();
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!subject||!message||message.length>3000)return fail('Укажите email, тему и текст письма (до 3000 символов).');
    try{
     await sendEmail(env,email,subject,message,url.origin,{required:true});
