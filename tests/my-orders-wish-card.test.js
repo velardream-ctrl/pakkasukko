@@ -68,3 +68,32 @@ test('each approved wish has a single editable card; revisions stay in place, ne
   assert.doesNotMatch(cards()[0].textContent,/тихой песни/);
  }finally{dom.window.close();}
 });
+
+
+test('a redeemed gift changes to a timestamped history message and removes every share control',async()=>{
+ const dom=new JSDOM(html,{url:'https://calendar.test/my-orders',runScripts:'outside-only'});
+ const {document}=dom.window;
+ const id=crypto.randomUUID(),date='2026-12-13T16:38:24.020Z';
+ const order={id,status:'confirmed',service:'Праздник',start_at:'2026-12-30T18:30',notes:[],
+  bonus:{code:'PK-TEST-ONLY-1',expires:'2026-12-31'},friend_gift_pending:false,
+  price:{source:'estimate',due_cents:5000},wish_window:{can_edit:true,deadline:'2026-12-29'}};
+ dom.window.fetch=async(path)=>{
+  if(path.includes('/orders?'))return Response.json({orders:[order],hasMore:false});
+  if(path.includes('/order?'))return Response.json({order});
+  if(path.includes('/order-price?'))return Response.json({price:order.price,bonus:null,bonus_used_at:date,friend_gift_pending:false});
+  throw Error(path);
+ };
+ try{
+  dom.window.eval(script);await tick();document.querySelector('.order-row').click();await tick();
+  assert.equal(document.querySelector('#bonusActive').hidden,false);
+  assert.match(document.querySelector('#bonusText').value,/PK-TEST-ONLY-1/);
+  document.querySelector('#wish').value='Мой незавершённый текст';
+  document.querySelector('#refreshPrice').click();await tick();
+  assert.equal(document.querySelector('#bonusPanel').hidden,false);
+  assert.equal(document.querySelector('#bonusActive').hidden,true);
+  assert.equal(document.querySelector('#bonusHeading').textContent,'Промокод использован');
+  assert.match(document.querySelector('#bonusExpiry').textContent,/13\.12\.2026.*18:38.*активных промокодов нет/);
+  assert.equal(document.querySelector('#bonusText').value,'');
+  assert.equal(document.querySelector('#wish').value,'Мой незавершённый текст');
+ }finally{dom.window.close();}
+});

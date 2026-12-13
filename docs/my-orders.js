@@ -154,10 +154,10 @@ async function refreshPrice(interactive=false){
  priceReadInProgress=true;$('refreshPrice').disabled=interactive;
  try{
   const result=await request('/order-price?id='+encodeURIComponent(id));
-  if(version===view&&selected===id){paintPrice(result.price,interactive?'Сумма обновлена.':'');paintCashLink(id,result.price?.source==='cash');}
+  if(version===view&&selected===id){paintPrice(result.price,interactive?'Сумма обновлена.':'');paintCashLink(id,result.price?.source==='cash');if(Object.hasOwn(result,'bonus'))paintBonus(result);}
  }catch(error){
   if(version===view&&selected===id){
-   if([401,404].includes(error.status)){$('pricePanel').hidden=true;}
+   if([401,404].includes(error.status)){$('pricePanel').hidden=true;paintBonus({});}
    else $('priceRefreshStatus').textContent='Не удалось обновить сумму. Показан последний расчёт.';
   }
  }finally{priceReadInProgress=false;$('refreshPrice').disabled=false;}
@@ -173,6 +173,29 @@ function drawVisitAcknowledgement(order){
  $('visitAckConfirm').hidden=Boolean(confirmedAt);
  $('visitAckConfirm').disabled=false;
  say($('visitAckStatus'),show&&confirmedAt?'Вы подтвердили, что визитом довольны: '+instant(confirmedAt)+' (Финляндия).':'');
+}
+function paintBonus(order){
+ const code=order.bonus?.code||'';
+ const used=order.bonus_used_at||'';
+ const pending=Boolean(order.friend_gift_pending);
+ const panel=$('bonusPanel'),title=$('bonusHeading'),description=$('bonusExpiry'),field=$('bonusText');
+ const expires=code?(order.bonus.expires||'').split('-').reverse().join('.'):'';
+ const key=JSON.stringify([code,used,pending,expires]);
+ bonusCode=code;
+ if(panel.dataset.bonusState===key)return;
+ panel.dataset.bonusState=key;
+ panel.hidden=!code&&!used&&!pending;
+ $('bonusActive').hidden=!code;
+ title.textContent=used&&!code?'Промокод использован':'Подарочный бонус 5 €';
+ description.textContent=used&&!code
+  ?'Использован: '+instant(used)+' (время Финляндии). По этой заявке активных промокодов нет.'
+  :pending&&!code?'Подарочный код на 5 € для друзей появится здесь после того, как Дед Мороз подтвердит визит. Подтверждение email само по себе не подтверждает визит.':'';
+ field.value='';
+ say($('bonusStatus'));
+ if(code){
+  description.textContent='Один заказ, до '+expires+' включительно по времени Финляндии. Подарите его друзьям: код не действует на ваш заказ.';
+  field.value='Подарок от Pakkasukko: скидка 5 € на один заказ. Код '+code+'. Действует до '+expires+' включительно. Введите код при заказе: '+location.origin+'/#booking';
+ }
 }
 function drawOrder(order,focus){
  mode('detail');say(status);paintPrice(order.price);
@@ -190,19 +213,7 @@ function drawOrder(order,focus){
  if(order.duration_minutes)add('Длительность',order.duration_minutes+' мин.');
  add('Имя',order.name);add('Email',order.email);add('Телефон',order.phone);add('Адрес',[order.city,order.address].filter(Boolean).join(', '));
  $('originalMessage').textContent=order.message||'В исходной заявке дополнительные пожелания не указаны.';
- bonusCode=order.bonus?.code||'';
- $('bonusPanel').hidden=!bonusCode&&!order.friend_gift_pending;
- $('bonusActive').hidden=!bonusCode;
- $('bonusExpiry').textContent=order.friend_gift_pending&&!bonusCode
-  ?'Подарочный код на 5 € для друзей появится здесь после того, как Дед Мороз подтвердит визит. Подтверждение email само по себе не подтверждает визит.'
-  :'';
- $('bonusText').value='';
- say($('bonusStatus'));
- if(bonusCode){
-  const expires=order.bonus.expires.split('-').reverse().join('.');
-  $('bonusExpiry').textContent='Один заказ, до '+expires+' включительно по времени Финляндии. Подарите его друзьям: код не действует на ваш заказ.';
-  $('bonusText').value='Подарок от Pakkasukko: скидка 5 € на один заказ. Код '+bonusCode+'. Действует до '+expires+' включительно. Введите код при заказе: '+location.origin+'/#booking';
- }
+ paintBonus(order);
  const meeting=order.notes.filter(n=>n.kind==='meeting');
  const updates=order.notes.filter(n=>n.kind!=='meeting');
  $('meetingPanel').hidden=meeting.length===0;$('meetingNotes').replaceChildren(...meeting.map(n=>noteCard(n)));
@@ -264,7 +275,7 @@ $('linkLogin').onclick=async()=>{
  catch(error){say(status,error.message,true);}finally{button.disabled=false;}
 };
 $('logout').onclick=async()=>{
- try{await request('/logout',{});selected=null;view++;drawVisitAcknowledgement(null);paintCashLink('',false);$('notes').replaceChildren();$('wishDeadline').textContent='';$('meetingNotes').replaceChildren();$('details').replaceChildren();$('originalMessage').textContent='';$('wish').value='';$('bonusText').value='';bonusCode='';$('orders').replaceChildren();authScreen();say(status,'Вы вышли из личного кабинета.');}
+ try{await request('/logout',{});selected=null;view++;drawVisitAcknowledgement(null);paintCashLink('',false);$('notes').replaceChildren();$('wishDeadline').textContent='';$('meetingNotes').replaceChildren();$('details').replaceChildren();$('originalMessage').textContent='';$('wish').value='';paintBonus({});$('orders').replaceChildren();authScreen();say(status,'Вы вышли из личного кабинета.');}
  catch(error){say(status,error.message,true);}
 };
 $('back').onclick=()=>{ $('wish').value='';say($('wishStatus'));showList(); };

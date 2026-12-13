@@ -124,25 +124,32 @@ export async function portalOrders(db,email,pageValue){
  const list=rows.results||[];
  return {orders:list.slice(0,25),hasMore:list.length>25,page:safePage};
 }
+async function customerGiftState(db,id){
+ const gift=await db.prepare(`SELECT a.code,c.expires,r.redeemed_at,
+  (a.expires_unix>unixepoch('now') AND c.state='gifted' AND b.status='confirmed'
+    AND COALESCE(d.final_status,'')<>'cancelled') AS active,
+  (a.code IS NULL AND b.status='pending' AND d.final_status IS NULL
+    AND NOT EXISTS(SELECT 1 FROM booking_quotes q WHERE q.booking_id=b.id
+     AND json_extract(q.snapshot,'$.prepayment.amount')>0)) AS pending
+  FROM bookings b LEFT JOIN booking_bonuses a ON a.source_booking_id=b.id
+  LEFT JOIN gift_codes c ON c.code=a.code LEFT JOIN gift_redemptions r ON r.code=a.code
+  LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.id=?`).bind(id).first();
+ return {bonus:gift?.active&&!gift.redeemed_at?{code:gift.code,expires:gift.expires}:null,
+  bonus_used_at:gift?.redeemed_at||null,friend_gift_pending:Boolean(gift?.pending)};
+}
 async function portalOrder(db,email,id){
  if(!validId(id))return null;
  // Allowlist only contact data supplied by the customer and public status. Neither
  // owner notes, program prep fields, payment data, nor quote JSON are returned.
  const row=await db.prepare(`SELECT b.id,b.name,${programName},b.status,d.final_status,b.phone,b.email,b.city,b.address,b.message,b.created_at,
-  NOT EXISTS(SELECT 1 FROM booking_quotes eligible WHERE eligible.booking_id=b.id AND json_extract(eligible.snapshot,'$.prepayment.amount')>0) AS friend_gift_eligible,
   s.start_at,s.end_at,COALESCE(origin.requested_start,(SELECT old_start FROM booking_moves WHERE booking_id=b.id ORDER BY created_at,id LIMIT 1),s.start_at) AS requested_start,
   COALESCE(origin.requested_end,(SELECT old_end FROM booking_moves WHERE booking_id=b.id ORDER BY created_at,id LIMIT 1),s.end_at) AS requested_end,
   (SELECT CASE WHEN json_extract(snapshot,'$.performerCast')='duo' THEN 'Дед Мороз и Снегурочка' WHEN json_extract(snapshot,'$.performerCast') IS NOT NULL THEN 'Дед Мороз' ELSE NULL END FROM booking_quotes WHERE booking_id=b.id) AS cast,
   (SELECT json_extract(snapshot,'$.durationMinutes') FROM booking_quotes WHERE booking_id=b.id) AS duration_minutes
   `+bookingTables+' WHERE b.id=? AND '+owns).bind(id,email).first();
  if(!row)return null;
- const bonus=await db.prepare(`SELECT a.code,c.expires FROM booking_bonuses a JOIN gift_codes c ON c.code=a.code
-  WHERE a.source_booking_id=? AND a.expires_unix>unixepoch('now') AND c.state='gifted'
-  AND ?='confirmed' AND COALESCE(?,'')<>'cancelled'
-  AND NOT EXISTS(SELECT 1 FROM gift_redemptions r WHERE r.code=a.code)`).bind(id,row.status,row.final_status).first();
  const cash=await latestCashReceipt(db,id);
- const {friend_gift_eligible,...publicOrder}=row;
- return {...publicOrder,bonus:bonus||null,friend_gift_pending:Boolean(friend_gift_eligible)&&row.status==='pending'&&!row.final_status,
+ return {...row,...await customerGiftState(db,id),
   cash_receipt:cash?{number:receiptNumber(cash.number)}:null,price:await readBookingPrice(db,id),notes:await orderNotes(db,id),
   wish_window:wishWindow(row.start_at,row.status,row.final_status),wish_proposals:await listWishProposals(db,id),
   visit_acknowledgement:row.status==='confirmed'&&row.final_status==='completed'?await readCustomerAcknowledgement(db,id):null};
@@ -213,7 +220,7 @@ export async function customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send,lim
   if(!validId(id)||!await env.DB.prepare('SELECT 1'+bookingTables+' WHERE b.id=? AND '+owns).bind(id,current.email).first())
    return fail('Заявка не найдена.',404);
   const price=await readBookingPrice(env.DB,id);
-  return price?reply({price}):fail('Заявка не найдена.',404);
+  return price?reply({price,...await customerGiftState(env.DB,id)}):fail('Заявка не найдена.',404);
  }
  if(path==='/api/customer/acknowledge-visit'&&method==='POST'){
   const data=await parse(req);
