@@ -336,6 +336,10 @@ async function api(req,env,ctx,url){
    const input=await parse(req);
    const email=clean(input.email,150),subject=clean(input.subject,150),message=String(input.message||'').trim();
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!subject||!message||message.length>3000)return fail('Укажите email, тему и текст письма (до 3000 символов).');
+   const fromAddress=(String(env.FROM_EMAIL||'').match(/<([^<>]+)>\s*$/)?.[1]||String(env.FROM_EMAIL||'')).trim().toLowerCase();
+   if(fromAddress.endsWith('@resend.dev')&&email.toLowerCase()!==String(env.OWNER_EMAIL||'').trim().toLowerCase()){
+    return fail('Письмо не отправлено. Сейчас подключён тестовый отправитель Resend: он доступен только для проверки. Для отправки клиентам настройте адрес отправителя на подтверждённом домене.',409);
+   }
    try{
     await sendEmail(env,email,subject,message,url.origin,{required:true});
     return reply({ok:true});

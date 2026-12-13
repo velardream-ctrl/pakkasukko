@@ -612,3 +612,22 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
   assert.equal((await dashboard()).status,'pending');
  } finally { globalThis.fetch=original; }
 });
+
+test('Santa letter requires an administrator and explains why test sender cannot mail a customer',async()=>{
+ const {request,login,env}=fixture();
+ Object.assign(env,{FROM_EMAIL:'Pakkasukko <onboarding@resend.dev>',OWNER_EMAIL:'owner@example.test',RESEND_API_KEY:'test'});
+ const letter={email:'customer@example.test',subject:'Письмо от Дедушки Мороза',message:'Тестовый текст'};
+ const unauthorized=await request('admin/santa-letter/send',letter);
+ assert.equal(unauthorized.status,401);
+ await login();
+ const response=await request('admin/santa-letter/send',letter);
+ assert.equal(response.status,409);
+ assert.match((await response.json()).error,/подтверждённом домене/);
+ const sample=await request('admin/santa-letter/send',{...letter,email:'Owner@example.test'});
+ assert.equal(sample.status,502); // No asset binding in this fixture, but own-address testing is not blocked.
+ assert.match((await sample.json()).error,/подготовить оформление/);
+ env.FROM_EMAIL='Pakkasukko <dedmoroz@send.example.test>';
+ const customer=await request('admin/santa-letter/send',letter);
+ assert.equal(customer.status,502); // The configured sender reaches the same renderer for another recipient.
+ assert.match((await customer.json()).error,/подготовить оформление/);
+});
