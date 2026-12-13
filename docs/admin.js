@@ -1,7 +1,8 @@
+import {reconcileCards,localDraft,markControlValues} from './admin-live.js?v=1';
 import {appendCashReceipt} from './cash-receipt-admin.js?v=1';
 import {appendBookingPrice,appendTripGroup} from './booking-price-admin.js?v=1';
-import {checkAdminRelease} from './admin-update.js?v=1';
-import {appendCustomerNotes} from './customer-notes-admin.js?v=4-activity-banner';
+import {checkAdminRelease,adminReleaseUrl} from './admin-update.js?v=2';
+import {appendCustomerNotes} from './customer-notes-admin.js?v=5-live-communication';
 import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,bookingDisclosure} from './admin-shell.js?v=8';
 import {mountMailbox} from './mailbox-admin.js?v=2';
 import {giftKinds} from './gift-codes.js';
@@ -14,13 +15,70 @@ import {applyBrand} from './site.js';
 import {musicAdmin} from './music-admin.js';
 import {holidayRules,validFare,validHolidayRule,bookingPaymentMode} from './fares.js?v=75';
 import {nextAnnualISO,endAnnualISO,isoToAnnual,compareHolidayRules,shiftEndForNewStart} from './holiday-calendar.js?v=59';
-import {renderVideoOrders} from './video-admin.js?v=3';
+import {renderVideoOrders} from './video-admin.js?v=4-live';
 import {moveControls,slotControls} from './reschedule-panel.js';
 
 const $=id=>document.getElementById(id);
+const activeRelease=document.querySelector('meta[name="pakkasukko-release"]')?.content;
+const loadedUrl=new URL(location.href);
+if(activeRelease&&loadedUrl.searchParams.get('release')===activeRelease){
+ loadedUrl.searchParams.delete('release');history.replaceState(null,'',loadedUrl.href);
+ updateStatus('Установлена последняя версия сайта.');
+}
+document.addEventListener('focusin',event=>{
+ const target=event.target;
+ if(!target.matches('#dashboard input,#dashboard select,#dashboard textarea')||target.dataset.releaseTouched!==undefined)return;
+ target.dataset.releaseTouched='';target.dataset.releaseSaved=target.value;target.dataset.releaseChecked=String(target.checked);
+});
 let state=null,publicServices={},stripeConnection={enabled:false,mode:'off'};
 const navigation=mountAdminNavigation(document,window);
-let refreshingAdmin=false;
+let refreshingAdmin=false,refreshEpoch=0,liveRequest=false,liveVersions=null,liveTimer=0,lastOrdersRead=0;
+function connection(kind){
+ const node=$('adminLiveStatus');
+ const labels={checking:'Подключение…',online:'В сети · данные обновляются автоматически',offline:'Нет связи с сайтом · показаны последние данные'};
+ if(node.dataset.state===kind&&node.textContent===labels[kind])return;
+ node.dataset.state=kind;node.textContent=labels[kind];
+}
+function scheduleLive(delay=5000){
+ clearTimeout(liveTimer);
+ if(state&&!document.hidden)liveTimer=setTimeout(refreshLive,delay);
+}
+const liveTimeout=()=>typeof AbortSignal==='function'&&typeof AbortSignal.timeout==='function'?{signal:AbortSignal.timeout(6000)}:{};
+async function refreshLive(){
+ if(!state||document.hidden||liveRequest){scheduleLive();return;}
+ if(!navigator.onLine){connection('offline');scheduleLive();return;}
+ liveRequest=true;
+ const epoch=refreshEpoch;
+ try{
+  const {versions,unreadMessages}=await request('/api/admin/live-stamp','GET',null,liveTimeout());
+  if(epoch!==refreshEpoch||!state)return;
+  connection('online');
+  const previous=liveVersions||{};
+  const next={...previous};
+  const changed=kind=>previous[kind]!==String(versions[kind]??0);
+  if(Number.isSafeInteger(unreadMessages)&&unreadMessages!==state.unreadMessages){state.unreadMessages=unreadMessages;updateAdminOverview(document,state);}
+  if(changed('orders')||Date.now()-lastOrdersRead>60000){
+   const snapshot=await request('/api/admin/dashboard','GET',null,liveTimeout());
+   if(epoch!==refreshEpoch||!state)return;
+   state={...state,bookings:snapshot.bookings,slots:snapshot.slots,unreadMessages:snapshot.unreadMessages};
+   render({live:true,skipCalendar:localDraft($('slotList'))});
+   updateAdminOverview(document,state);
+   next.orders=String(versions.orders??0);lastOrdersRead=Date.now();
+  }else if(!localDraft($('slotList'))&&$('slotList').dataset.refreshDeferred==='1')render({live:true});
+  if(changed('video')&&!localDraft($('videoOrderList'))&&!$('videoOrderList').contains(document.activeElement)){await reloadVideoOrders();next.video=String(versions.video??0);}
+  if(changed('finance')){await reloadInvoices();next.finance=String(versions.finance??0);}
+  if(changed('mail')&&$('mailReader').hidden){await mailbox.refresh();next.mail=String(versions.mail??0);}
+  if(epoch===refreshEpoch)liveVersions=next;
+ }catch(error){
+  if(epoch!==refreshEpoch)return;
+  if(error.status===401){state=null;liveVersions=null;await reload();}
+  else connection('offline');
+ }finally{liveRequest=false;scheduleLive();}
+}
+document.addEventListener('visibilitychange',()=>scheduleLive(0));
+window.addEventListener('online',()=>{connection('checking');scheduleLive(0);});
+window.addEventListener('offline',()=>{connection('offline');scheduleLive();});
+window.addEventListener('pageshow',()=>scheduleLive(0));
 function updateStatus(message,error=false){const node=$('adminUpdateStatus');node.textContent=message;node.classList.toggle('error',error);}
 $('adminRefresh').addEventListener('click',async()=>{
  if(refreshingAdmin)return;
@@ -33,17 +91,20 @@ $('adminUpdate').addEventListener('click',async()=>{
  try{
   const result=await checkAdminRelease({current:document.querySelector('meta[name="pakkasukko-release"]')?.content,fetcher:fetch,parse:html=>new DOMParser().parseFromString(html,'text/html')});
   if(!result.changed){updateStatus('Установлена последняя версия сайта.');return;}
-  updateStatus('Доступна новая версия сайта.');
-  if(!confirm('Установить обновление? Сохраните изменения в формах перед продолжением. Вы останетесь в текущем разделе; действующая сессия сохраняется.'))return;
-  location.reload();
+  if([...document.querySelectorAll('#dashboard [data-release-touched]')].some(control=>control.value!==control.dataset.releaseSaved||String(control.checked)!==control.dataset.releaseChecked)&&
+   !confirm('Есть несохранённый текст. Обновить версию сайта и потерять черновик?')){
+   updateStatus('Новая версия доступна. Сохрани изменения и нажми «Обновить сайт» ещё раз.');return;
+  }
+  updateStatus('Открываем новую версию…');
+  location.replace(adminReleaseUrl(location.href,result.next));
  }catch(e){updateStatus('Не удалось проверить обновления. '+e.message,true);}
  finally{control.disabled=false;}
 });
 const preview=location.hostname.endsWith('github.io')||location.hostname.endsWith('githack.com');
 if(!preview)request('/api/public-config').then(config=>applyBrand(document,config.site?.logo)).catch(()=>{});
 if(preview){$('previewNotice').classList.remove('hidden');$('loginForm').querySelector('button').disabled=true;}
-async function request(path,method='GET',data){
- const r=await fetch(path,{method,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined,cache:'no-store'});
+async function request(path,method='GET',data,options={}){
+ const r=await fetch(path,{method,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined,cache:'no-store',...options});
  let body;try{body=await r.json();}catch{const e=Error('Сервер бронирования ещё не подключён.');e.status=r.status;throw e;}
  if(!r.ok){const e=Error(body.error||'Ошибка сервера');e.status=r.status;throw e;}return body;
 }
@@ -93,11 +154,12 @@ $('sampleSend').onclick=async()=>{
  finally{$('sampleSend').disabled=false;$('sampleTheme').disabled=$('sampleStage').disabled=false;}
 };
 async function reload(){
- try{state=await request('/api/admin/dashboard');try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);mailbox.refresh();render();renderFare();renderPrepayments();renderPerformance();await reloadVideoOrders();await reloadInvoices();await reloadBookingState();return true;}
+ const epoch=++refreshEpoch;
+ try{state=await request('/api/admin/dashboard');lastOrdersRead=Date.now();try{stripeConnection=await request('/api/admin/stripe/status');}catch{stripeConnection={enabled:false,mode:'off'};}try{publicServices=(await request('/api/public-config')).services||{};}catch{publicServices={};}$('loginBox').classList.add('hidden');$('adminLoginTitle').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');navigation.showCurrent();updateAdminOverview(document,state);mailbox.refresh();render();renderFare();renderPrepayments();renderPerformance();await reloadVideoOrders();await reloadInvoices();await reloadBookingState();if(epoch===refreshEpoch){connection('online');scheduleLive(5000);}return true;}
  catch(e){
   if(e.status===401||!state){
    $('dashboard').classList.add('hidden');$('adminLoginTitle').classList.remove('hidden');$('loginBox').classList.remove('hidden');$('logout').classList.add('hidden');
-   if(e.status===401){state=null;mailbox.clear();}else status('loginStatus',e.message,true);
+   if(e.status===401){state=null;liveVersions=null;mailbox.clear();}else status('loginStatus',e.message,true);
   }else updateStatus('Не удалось обновить данные: '+e.message,true);
   return false;
  }
@@ -443,7 +505,7 @@ $('disableBookings').onclick=async()=>{
 };
 $('day').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki'}).format(new Date());
 $('day').onchange=$('period').onchange=()=>render();
-function render(){
+function render({live=false,skipCalendar=false}={}){
  const start=new Date($('day').value+'T00:00:00Z');
  if(!Number.isFinite(+start))return;
  const period=$('period').value;
@@ -452,9 +514,10 @@ function render(){
  const end=new Date(start);
  if(period==='month')end.setUTCMonth(end.getUTCMonth()+1);else end.setUTCDate(end.getUTCDate()+(period==='week'?7:1));
  const slots=state.slots.filter(s=>s.start_at<end.toISOString().slice(0,16)&&s.end_at>start.toISOString().slice(0,16));
- const s=$('slotList'),b=$('bookingList');
- const expandedBookings=new Set([...b.querySelectorAll('.booking-disclosure[open]')].map(card=>card.id));
- s.replaceChildren();b.replaceChildren();
+ const slotList=$('slotList'),bookingList=$('bookingList');
+ const s=live?document.createDocumentFragment():slotList,b=live?document.createDocumentFragment():bookingList;
+ const expandedBookings=new Set([...bookingList.querySelectorAll('.booking-disclosure[open]')].map(card=>card.id));
+ if(!live){slotList.replaceChildren();bookingList.replaceChildren();}
  const bookingsById=new Map(state.bookings.map(booking=>[booking.id,booking]));
  if(!slots.length)textBlock(s,'p','Интервалы пока не добавлены.','muted');
  for(const slot of slots){
@@ -469,7 +532,8 @@ function render(){
  for(const v of state.bookings){
   const cardId=referralCardId(v.id);
   const {card,body:item}=bookingDisclosure(document,v,format(v.start_at)+' — '+format(v.end_at),expandedBookings.has(cardId));
-  card.id=cardId;
+  card.id=cardId;card.dataset.snapshot=JSON.stringify(v);
+  card.addEventListener('toggle',()=>{if(!card.open&&card.dataset.deferred==='1'&&!localDraft(card))render({live:true,skipCalendar:localDraft($('slotList'))});});
   textBlock(item,'p','Телефон: '+v.phone+' · Email: '+(v.email||'—'));
   textBlock(item,'p','Адрес: '+v.city+', '+v.address);
   const pin=JSON.parse(v.quote_snapshot||'{}').destinationPin;if(pin&&Number.isFinite(pin.lat)&&Number.isFinite(pin.lng)){const a=el('a','Открыть точку на карте ↗');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pin.lat+','+pin.lng);a.target='_blank';a.rel='noopener noreferrer';item.append(a);}
@@ -566,17 +630,42 @@ function render(){
   if(v.final_status==='cancelled'||v.status==='declined'){
    if(v.invoice_number!=null||v.deposit_number!=null||v.share!=null)textBlock(item,'p','Удаление недоступно: сохранены финансовые документы или расчёт поездки.','muted');
    else{
-    const remove=button(item,'Удалить заказ',async()=>{
-     if(!confirm('Окончательно удалить отменённый/отклонённый заказ от «'+v.name+'»? История этого заказа будет удалена, календарь и другие заказы сохранятся.'))return;
-     remove.disabled=true;try{await request('/api/admin/bookings/delete','POST',{id:v.id});await reload();}catch(e){alert(e.message);}finally{remove.disabled=false;}
+    const controls=el('div',undefined,'admin-actions');
+    const statusLine=textBlock(item,'p','','status');statusLine.setAttribute('role','status');
+    const remove=button(controls,'Удалить заказ',()=>{
+     remove.hidden=true;confirmRemove.hidden=false;cancelRemove.hidden=false;
+     statusLine.textContent='Удалить только этот отменённый заказ? Это действие нельзя отменить.';
+     confirmRemove.focus();
     },'decline');
+    const cancelRemove=button(controls,'Не удалять',()=>{
+     remove.hidden=false;confirmRemove.hidden=true;cancelRemove.hidden=true;statusLine.textContent='Удаление отменено.';remove.focus();
+    });
+    const confirmRemove=button(controls,'Удалить окончательно',async()=>{
+     confirmRemove.disabled=true;cancelRemove.disabled=true;card.setAttribute('aria-busy','true');
+     statusLine.textContent='Удаляем заказ…';
+     try{
+      await request('/api/admin/bookings/delete','POST',{id:v.id});
+      if(state)state.bookings=state.bookings.filter(row=>row.id!==v.id);
+      card.remove();applyOrderFilter(document,orderFilterFromHash(location.hash));
+      if(state)updateAdminOverview(document,state);updateStatus('Заказ удалён.');scheduleLive(0);
+     }catch(e){
+      if(e.status===404){card.remove();if(state){state.bookings=state.bookings.filter(row=>row.id!==v.id);updateAdminOverview(document,state);}applyOrderFilter(document,orderFilterFromHash(location.hash));scheduleLive(0);return;}
+      statusLine.textContent='Заказ остался в архиве. '+e.message;statusLine.classList.add('error');
+     }finally{card.removeAttribute('aria-busy');confirmRemove.disabled=false;cancelRemove.disabled=false;}
+    },'decline');
+    confirmRemove.hidden=true;cancelRemove.hidden=true;item.append(controls);
    }
   }
   moveControls(item,v,state.slots,request,reload);
   prepaymentControls(item,v,request,reload,stripeConnection);
    invoiceControls(item,v,request,reload);
-  b.append(card);
+  markControlValues(card);b.append(card);
  }
+ if(live){
+  if(skipCalendar)slotList.dataset.refreshDeferred='1';
+  else {slotList.replaceChildren(s);markControlValues(slotList);delete slotList.dataset.refreshDeferred;}
+  reconcileCards(bookingList,b,{preserve:card=>card.open||localDraft(card)});
+ }else {markControlValues(slotList);delete slotList.dataset.refreshDeferred;}
  applyOrderFilter(document,orderFilterFromHash(location.hash));
  
 

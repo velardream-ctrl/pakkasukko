@@ -107,6 +107,7 @@ function noteCard(note,windowInfo=null,proposal=null){
     if(!id)return;
     ack.disabled=true;
     try{
+     communicationEpoch++;
      await request('/acknowledge-note',{id,noteId:note.id,version:note.version});
      ack.remove();say(feedback,'Ознакомление подтверждено.');
     }catch(error){say(feedback,error.message,true);ack.disabled=false;}
@@ -134,6 +135,7 @@ function openWishEditor(card,note,control){
   if(body===note.body){form.remove();control.hidden=false;control.focus();return;}
   submit.disabled=cancel.disabled=true;input.readOnly=true;
   try{
+   communicationEpoch++;
    await request('/add-note',{id,noteId:note.id,body});
    if(selected===id){await open(id);say($('wishStatus'),'Правка на согласовании. Пока действует прежний текст.');}
   }catch(error){say(feedback,error.message,true);}finally{submit.disabled=cancel.disabled=false;input.readOnly=false;}
@@ -223,7 +225,76 @@ function paintBonus(order){
   field.value='Подарок от Pakkasukko: скидка 5 € на один заказ. Код '+code+'. Действует до '+expires+' включительно. Введите код при заказе: '+location.origin+'/#booking';
  }
 }
+// Reuse unchanged cards; keep the exact focused/editor node until the owner of
+// the draft leaves it, even when a newer revision has arrived from the server.
+const noteKeys=new WeakMap();
+function reconcileNotes(container,rows,force){
+ const existing=new Map([...container.children].map(node=>[node.dataset.noteId,node]));
+ const protectedNode=node=>!force&&(node.contains(document.activeElement)||Boolean(node.querySelector('form')));
+ for(const row of rows){
+  const old=existing.get(row.id);
+  if(old&&(noteKeys.get(old)===row.key||protectedNode(old))){existing.delete(row.id);continue;}
+  const node=row.create();node.dataset.noteId=row.id;noteKeys.set(node,row.key);
+  if(old)old.replaceWith(node);else container.append(node);
+  existing.delete(row.id);
+ }
+ for(const node of existing.values())if(!protectedNode(node))node.remove();
+}
+function drawCommunication(order,force=false){
+ const meeting=order.notes.filter(n=>n.kind==='meeting');
+ const updates=order.notes.filter(n=>n.kind!=='meeting');
+ const meetingRows=meeting.map(note=>({id:note.id,key:JSON.stringify(note),create:()=>noteCard(note)}));
+ reconcileNotes($('meetingNotes'),meetingRows,force);
+ $('meetingPanel').hidden=$('meetingNotes').children.length===0;
+ const windowInfo=order.wish_window||{};
+ const proposals=order.wish_proposals||[];
+ const revisions=new Map();
+ for(const proposal of proposals){
+  const id=proposal.target_note_id;
+  if(id&&(!revisions.has(id)||proposal.status==='pending'))revisions.set(id,proposal);
+ }
+ const newWishes=proposals.filter(p=>!p.target_note_id&&['pending','declined'].includes(p.status));
+ const rows=[...updates.map(note=>{
+  const proposal=revisions.get(note.id);
+  return {id:note.id,when:proposal?.created_at||note.created_at,key:JSON.stringify([note,Boolean(windowInfo.can_edit),proposal]),
+   create:()=>noteCard(note,windowInfo,proposal)};
+ }),...newWishes.map(wish=>({id:wish.id,when:wish.created_at,key:JSON.stringify(wish),create:()=>newWishCard(wish)}))];
+ rows.sort((a,b)=>String(a.when||'').localeCompare(String(b.when||'')));
+ reconcileNotes($('notes'),rows,force);
+ $('noNotes').hidden=$('notes').children.length!==0;
+ const wish=$('wish'),submit=$('wishForm').querySelector('button');
+ $('wishForm').hidden=!windowInfo.can_edit&&!wish.value&&document.activeElement!==wish;
+ submit.disabled=!windowInfo.can_edit||wishSubmitting;
+ $('wishDeadline').textContent=windowInfo.can_edit&&windowInfo.deadline
+  ?'Пожелания и правки можно отправлять до '+stamp(windowInfo.deadline)+' включительно по времени Финляндии.'
+  :windowInfo.visit_day&&!order.final_status&&['pending','confirmed'].includes(order.status)
+   ?'Сегодня день визита. Изменения согласовывайте напрямую с Дедом Морозом.'
+   :'Онлайн-уточнения по этой заявке закрыты.';
+}
+let communicationRead=false,wishSubmitting=false,communicationEpoch=0,displayedOrder=null;
+async function refreshCommunication(){
+ if(!selected||selected!==displayedOrder||detail.hidden||document.hidden||communicationRead)return false;
+ const id=selected,version=view,epoch=communicationEpoch;
+ communicationRead=true;
+ try{
+  const result=await request('/order-communication?id='+encodeURIComponent(id));
+  if(version!==view||selected!==id||epoch!==communicationEpoch)return false;
+  drawCommunication(result);return true;
+ }catch(error){
+  if(version===view&&selected===id&&[401,404].includes(error.status)){
+   selected=null;view++;$('notes').replaceChildren();$('meetingNotes').replaceChildren();
+   $('wish').value='';$('details').replaceChildren();$('originalMessage').textContent='';
+   paintBonus({});drawVisitAcknowledgement(null);paintCashLink('',false);
+   if(error.status===401){authScreen();say(status,error.message);}
+   else{await showList();say(status,'Эта заявка больше недоступна.');}
+  }
+  return false;
+ }finally{communicationRead=false;}
+}
+window.setInterval(()=>refreshCommunication(),4000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCommunication();});
 function drawOrder(order,focus){
+ displayedOrder=order.id;
  if(order.email)$('activeAccount').textContent='Вы вошли как '+order.email;
  mode('detail');say(status);paintPrice(order.price);
  paintCashLink(order.id,Boolean(order.cash_receipt));drawVisitAcknowledgement(order);
@@ -241,28 +312,7 @@ function drawOrder(order,focus){
  add('Имя',order.name);add('Email',order.email);add('Телефон',order.phone);add('Адрес',[order.city,order.address].filter(Boolean).join(', '));
  $('originalMessage').textContent=order.message||'В исходной заявке дополнительные пожелания не указаны.';
  paintBonus(order);
- const meeting=order.notes.filter(n=>n.kind==='meeting');
- const updates=order.notes.filter(n=>n.kind!=='meeting');
- $('meetingPanel').hidden=meeting.length===0;$('meetingNotes').replaceChildren(...meeting.map(n=>noteCard(n)));
- const windowInfo=order.wish_window||{};
- const proposals=order.wish_proposals||[];
- const revisions=new Map();
- for(const proposal of proposals){
-  const id=proposal.target_note_id;
-  if(id&&(!revisions.has(id)||proposal.status==='pending'))revisions.set(id,proposal);
- }
- const newWishes=proposals.filter(p=>!p.target_note_id&&['pending','declined'].includes(p.status));
- const rows=[...updates.map(note=>({when:revisions.get(note.id)?.created_at||note.created_at,node:noteCard(note,windowInfo,revisions.get(note.id))})),
-  ...newWishes.map(wish=>({when:wish.created_at,node:newWishCard(wish)}))];
- rows.sort((a,b)=>String(a.when||'').localeCompare(String(b.when||'')));
- $('notes').replaceChildren(...rows.map(row=>row.node));
- $('noNotes').hidden=rows.length!==0;
- $('wishForm').hidden=!windowInfo.can_edit;
- $('wishDeadline').textContent=windowInfo.can_edit&&windowInfo.deadline
-  ?'Пожелания и правки можно отправлять до '+stamp(windowInfo.deadline)+' включительно по времени Финляндии.'
-  :windowInfo.visit_day&&!order.final_status&&['pending','confirmed'].includes(order.status)
-   ?'Сегодня день визита. Изменения согласовывайте напрямую с Дедом Морозом.'
-   :'Онлайн-уточнения по этой заявке закрыты.';
+ drawCommunication(order,true);
  if(focus)$('program').focus();
 }
 async function open(id,{focus=false,fromNotice=false}={}){
@@ -316,9 +366,9 @@ $('wishForm').onsubmit=async event=>{
  event.preventDefault();
  const id=selected,currentView=view,button=event.submitter,body=$('wish').value;
  if(!id)return;
- button.disabled=true;
+ button.disabled=true;wishSubmitting=true;communicationEpoch++;
  try{await request('/add-note',{id,body});if(selected===id&&view===currentView){$('wish').value='';await open(id);if(selected===id)say($('wishStatus'),'Пожелание отправлено на согласование.');}}
- catch(error){if(selected===id&&view===currentView)say($('wishStatus'),error.message,true);}finally{button.disabled=false;}
+ catch(error){if(selected===id&&view===currentView)say($('wishStatus'),error.message,true);}finally{wishSubmitting=false;button.disabled=false;}
 };
 authScreen();
 if(forceLogin&&!signIn)say(status,'Укажите email из заявки или откройте отдельную ссылку для входа из письма.');
