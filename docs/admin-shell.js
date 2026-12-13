@@ -24,6 +24,7 @@ export function bookingDisclosure(doc,booking,slotLabel,open=false){
   booking.deposit_status==='requested'?'Резерв · ожидает предоплату':booking.deposit_status==='paid'?'Предоплата получена':
   ({pending:'Ожидает',confirmed:'Подтверждено',declined:'Отклонено'}[booking.status]||booking.status);
  badges.append(make('span','pill '+booking.status,state));
+ if(booking.is_test)badges.append(make('span','pill order-test-badge','Тестовый заказ'));
  appendBookingEmailStatus(badges,booking.portal_email_verified?'confirmed':booking.receipt_stage);
  const marker=make('span','booking-disclosure-marker');
  marker.setAttribute('aria-hidden','true');

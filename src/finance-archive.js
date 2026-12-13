@@ -193,6 +193,25 @@ export async function ownerFinance(req,db,url,{reply,fail}){
    'Cross-Origin-Resource-Policy':'same-origin','X-Robots-Tag':'noindex'
   }});
  }
+ if(path==='test-order'&&method==='POST'){
+  const input=await smallJSON(req,3000);
+  if(!input||!uuid(input.id)||!['booking','video'].includes(input.kind)||typeof input.marked!=='boolean')return fail('Выберите заказ и отметку.');
+  const id=input.id,isVisit=input.kind==='booking';
+  const base=isVisit?'bookings':'video_orders';
+  if(!await db.prepare('SELECT 1 FROM '+base+' WHERE id=?').bind(id).first())return fail('Заказ не найден.',404);
+  const existing=Boolean(await db.prepare('SELECT 1 FROM finance_test_order_exclusions WHERE order_id=?').bind(id).first());
+  if(existing===input.marked)return reply({ok:true});
+  const checks=isVisit?[
+   ['invoices','booking_id'],['prepayment_requests','booking_id'],['cash_receipts','booking_id'],
+   ['stripe_checkouts','booking_id'],['trip_shares','booking_id'],['trip_group_members','booking_id']
+  ]:[['finance_video_invoice_links','video_order_id']];
+  const eligible='EXISTS(SELECT 1 FROM '+base+' WHERE id=?) AND '+checks.map(([table,key])=>'NOT EXISTS(SELECT 1 FROM '+table+' WHERE '+key+'=?)').join(' AND ');
+  const args=[id,...checks.map(()=>id)];
+  const change=input.marked
+   ?await db.prepare('INSERT INTO finance_test_order_exclusions(order_id,reason) SELECT ?,? WHERE '+eligible+' ON CONFLICT DO NOTHING').bind(id,'owner-marked test',...args).run()
+   :await db.prepare('DELETE FROM finance_test_order_exclusions WHERE order_id=? AND '+eligible).bind(id,...args).run();
+  return change.meta.changes?reply({ok:true}):fail('Не удалось изменить отметку. Сначала проверьте, не связан ли заказ со счётом, оплатой или группой поездки.',409);
+ }
  if((path==='import'||path==='mark-paid')&&method==='POST'){
   const input=await smallJSON(req,path==='import'?JSON_LIMIT:8000),today=isoDay.format(new Date());
   if(!input||typeof input!=='object')return fail('Проверьте данные и размер файла.');

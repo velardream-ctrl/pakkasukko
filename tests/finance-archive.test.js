@@ -142,3 +142,27 @@ test('owner Finance renders actual receipts, forecast, and preserves a pending p
   assert.deepEqual(calls.find(x=>x.method==='POST').payload,{id:'fixture',type:'import',expectedCents:12500,received:true,paidOn:'2026-12-07'});
  }finally{dom.window.close();}
 });
+
+test('owner can mark exact test orders; forecast excludes them without changing the order, slot or amount',async()=>{
+ const {sql,req,login,visit,video}=fixture();const id=visit({total:19800}),vid=video({status:'confirmed',label:'25 €'});
+ const flag=(kind,id,marked,auth=true)=>req('admin/finance/test-order',{kind,id,marked},auth);
+ assert.equal((await flag('booking',id,true,false)).status,401);
+ await login();
+ const ledger=async()=>(await (await req('admin/finance/ledger')).json()).forecast;
+ assert.equal((await ledger()).confirmed_due_cents,22300);
+ assert.equal((await flag('booking',id,true)).status,200);
+ assert.equal((await flag('video',vid,true)).status,200);
+ assert.equal((await ledger()).confirmed_due_cents,0);
+ const owner=await (await req('admin/dashboard')).json();
+ assert.equal(owner.bookings.find(x=>x.id===id).is_test,1);
+ const videos=await (await req('admin/video-orders')).json();
+ assert.equal(videos.orders.find(x=>x.id===vid).is_test,1);
+ const saved=sql.prepare('SELECT b.status,s.status AS slot_status,json_extract(q.snapshot,?) AS cost FROM bookings b JOIN slots s ON s.id=b.slot_id JOIN booking_quotes q ON q.booking_id=b.id WHERE b.id=?').get('$.total',id);
+ assert.deepEqual({...saved},{status:'confirmed',slot_status:'open',cost:19800});
+ assert.equal((await flag('booking',id,false)).status,200);
+ assert.equal((await ledger()).confirmed_due_cents,19800);
+ sql.prepare("INSERT INTO invoices(booking_id,document) VALUES(?,?)").run(id,JSON.stringify({issued:'2026-12-07',total:19800,remaining:19800}));
+ assert.equal((await flag('booking',id,true)).status,409);
+ assert.equal((await ledger()).confirmed_due_cents,19800);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM messages').get().n,0);
+});

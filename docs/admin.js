@@ -1,3 +1,4 @@
+import {appendTestOrderToggle} from './test-order-admin.js?v=1';
 import {mountFinanceArchive} from './finance-archive.js?v=1';
 import {appendOrderHistoryActions} from './order-history-admin.js?v=1';
 import {reconcileCards,localDraft,markControlValues} from './admin-live.js?v=1';
@@ -5,7 +6,7 @@ import {appendCashReceipt} from './cash-receipt-admin.js?v=1';
 import {appendBookingPrice,appendTripGroup} from './booking-price-admin.js?v=1';
 import {checkAdminRelease,adminReleaseUrl} from './admin-update.js?v=2';
 import {appendCustomerNotes} from './customer-notes-admin.js?v=5-live-communication';
-import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,bookingDisclosure} from './admin-shell.js?v=10-active-orders';
+import {mountAdminNavigation,updateAdminOverview,bookingGroup,applyOrderFilter,orderFilterFromHash,appendSubmittedAt,bookingDisclosure} from './admin-shell.js?v=11-test-order';
 import {mountMailbox} from './mailbox-admin.js?v=2';
 import {giftKinds} from './gift-codes.js';
 import {appendBookingReferral,focusReferralBooking,referralCardId} from './booking-referral.js?v=2';
@@ -17,7 +18,7 @@ import {applyBrand} from './site.js';
 import {musicAdmin} from './music-admin.js';
 import {holidayRules,validFare,validHolidayRule,bookingPaymentMode} from './fares.js?v=75';
 import {nextAnnualISO,endAnnualISO,isoToAnnual,compareHolidayRules,shiftEndForNewStart} from './holiday-calendar.js?v=59';
-import {renderVideoOrders} from './video-admin.js?v=7-finish-video';
+import {renderVideoOrders} from './video-admin.js?v=8-test-order';
 import {moveControls,slotControls} from './reschedule-panel.js';
 
 const $=id=>document.getElementById(id);
@@ -611,6 +612,7 @@ function render({live=false,skipCalendar=false}={}){
   preparation.append(editor);item.append(preparation);
   appendSubmittedAt(item,v.created_at);
   textBlock(item,'small','Заявка: '+v.id);
+  appendTestOrderToggle(item,v,'booking',request,reload);
   if(!v.final_status&&v.status==='pending')for(const [label,next,cls] of [...(JSON.parse(v.quote_snapshot||'{}').prepayment?.amount?[]:[['Подтвердить визит','confirmed','confirm']]),...(v.deposit_number?[]:[['Отклонить','declined','decline']])]){
    button(item,label,async()=>{if(!confirm('Обработать заявку: '+label+'?'))return;try{await request('/api/admin/bookings/status','POST',{id:v.id,status:next});await reload();}catch(e){alert(e.message);}},cls);
   }

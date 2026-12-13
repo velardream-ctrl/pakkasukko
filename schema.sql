@@ -935,3 +935,15 @@ INSERT INTO finance_test_order_exclusions(order_id,reason) VALUES
  ('c0c9cf29-438b-468d-95f4-ce4aa02e38a2','Jessica confirmed gift test'),
  ('22552dfa-507f-437c-b3e0-d079599c6c2d','Jessica pending/extra test')
  ON CONFLICT DO NOTHING;
+
+CREATE TRIGGER IF NOT EXISTS admin_live_test_order_insert AFTER INSERT ON finance_test_order_exclusions
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('finance',1),('orders',1),('video',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_live_test_order_delete AFTER DELETE ON finance_test_order_exclusions
+BEGIN
+ INSERT INTO admin_live_revisions(category,version) VALUES('finance',1),('orders',1),('video',1)
+ ON CONFLICT(category) DO UPDATE SET version=version+1;
+END;

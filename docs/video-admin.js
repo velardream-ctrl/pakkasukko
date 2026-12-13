@@ -1,6 +1,7 @@
+import {appendTestOrderToggle} from './test-order-admin.js?v=1';
 import {appendOrderHistoryActions} from './order-history-admin.js?v=1';
 import {markControlValues,reconcileCards} from './admin-live.js?v=1';
-import {appendSubmittedAt} from './admin-shell.js?v=10-active-orders';
+import {appendSubmittedAt} from './admin-shell.js?v=11-test-order';
 
 export async function renderVideoOrders(box,request,onLoaded){
  const doc=box.ownerDocument;
@@ -22,6 +23,7 @@ export async function renderVideoOrders(box,request,onLoaded){
    el('span','Получение: '+v.delivery_date.split('-').reverse().join('.'),'booking-disclosure-time'));
   const badge=el('span',undefined,'booking-header-status');
   badge.append(el('span',v.trashed_at?'В корзине':labels[v.status]||v.status,'pill '+v.status));
+  if(v.is_test)badge.append(el('span','Тестовый заказ','pill order-test-badge'));
   const marker=el('span',undefined,'booking-disclosure-marker');marker.setAttribute('aria-hidden','true');
   heading.append(title,badge,marker);
   const item=el('div',undefined,'booking-disclosure-body');
@@ -31,6 +33,7 @@ export async function renderVideoOrders(box,request,onLoaded){
   item.append(el('small','Заявка: '+v.id));
   const actions={id:v.id,trashed:Boolean(v.trashed_at),canTrash:['cancelled','declined'].includes(v.status),base:'/api/admin/video-orders/',request,refresh:()=>renderVideoOrders(box,request,onLoaded)};
   if(v.trashed_at){appendOrderHistoryActions(item,actions);fragment.append(card);continue;}
+  appendTestOrderToggle(item,v,'video',request,()=>renderVideoOrders(box,request,onLoaded));
   const field=(title,node)=>{const l=el('label',title);l.append(node);item.append(l);return node;};
   const date=field('Дата получения',el('input'));date.type='date';date.value=v.delivery_date;date.disabled=!['pending','confirmed'].includes(v.status);
   const status=field('Статус',el('select'));for(const s of transitions[v.status]||[]){const o=el('option',labels[s]);o.value=s;status.append(o);}status.value=v.status;

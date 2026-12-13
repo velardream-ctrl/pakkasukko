@@ -20,3 +20,15 @@ test('forecast shows net amounts, a separate unpaid completed segment and missin
   assert.match(doc.querySelector('.campaign-chart__note').textContent,/пока нет сумм/);
  }finally{window.close();}
 });
+
+test('refund-only periods show the true negative net, without a negative bar',()=>{
+ const {window}=new JSDOM('<div id="campaignForecast"></div>');
+ const doc=window.document;
+ try{
+  renderFinanceForecast(doc,{received_cents:-500,confirmed_due_cents:1200});
+  assert.match(doc.querySelector('dd').textContent,/-5,00/);
+  assert.match(doc.querySelector('.campaign-chart__total').textContent,/7,00/);
+  assert.equal(doc.querySelectorAll('.campaign-chart__band').length,1);
+  assert.match(doc.querySelector('.campaign-chart__note').textContent,/возвраты превысили/);
+ }finally{window.close();}
+});

@@ -1,6 +1,7 @@
 const euro=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'EUR'});
 const cents=value=>Number.isSafeInteger(value)&&value>=0?value:0;
 const format=value=>euro.format(value/100);
+const signedCents=value=>Number.isSafeInteger(value)?value:0;
 
 export function renderFinanceForecast(doc,summary={}){
  const container=doc.getElementById('campaignForecast');
@@ -9,7 +10,7 @@ export function renderFinanceForecast(doc,summary={}){
   const el=doc.createElement(tag);if(label!==undefined)el.textContent=label;if(cls)el.className=cls;return el;
  };
  const pieces=[
-  ['received','Получено',cents(summary.received_cents),'Фактически полученные деньги'],
+  ['received','Получено',signedCents(summary.received_cents),'Фактически полученные деньги'],
   ['fulfilled','Выполнено, не оплачено',cents(summary.completed_due_cents),'Остаток по выполненным заказам'],
   ['expected','Ожидается',cents(summary.confirmed_due_cents),'Остаток по подтверждённым, ещё не закрытым заказам']
  ];
@@ -24,7 +25,7 @@ export function renderFinanceForecast(doc,summary={}){
  track.setAttribute('role','img');
  track.setAttribute('aria-label',pieces.map(([,label,value])=>label+': '+format(value)).join('; '));
  for(const [key,,value] of pieces){
-  if(!value)continue;
+  if(value<=0)continue;
   const band=make('span',undefined,'campaign-chart__band campaign-chart__band--'+key);
   band.style.flexGrow=String(value);
   band.setAttribute('aria-hidden','true');
@@ -38,8 +39,9 @@ export function renderFinanceForecast(doc,summary={}){
   legend.append(cell);
  }
  figure.append(main,track,legend);
+ if(received<0)figure.append(make('p','В этом периоде возвраты превысили поступления. Полоса показывает только положительные суммы.','campaign-chart__note'));
  const unknown=cents(summary.unknown_price_orders);
  if(unknown)figure.append(make('p','Заказы без точной суммы не включены в прогноз: '+unknown+'.','campaign-chart__note'));
- if(!total&&!unknown)figure.append(make('p','За выбранный период пока нет сумм для графика.','campaign-chart__note'));
+ if(pieces.every(piece=>piece[2]===0)&&!unknown)figure.append(make('p','За выбранный период пока нет сумм для графика.','campaign-chart__note'));
  container.replaceChildren(figure);
 }

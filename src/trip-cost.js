@@ -1,4 +1,5 @@
 const eligible=`SELECT b.id,s.start_at,b.city,b.name,b.address,g.group_id,
+ EXISTS(SELECT 1 FROM finance_test_order_exclusions x WHERE x.order_id=b.id) AS test_order,
  json_extract(q.snapshot,'$.travel') AS cap,coalesce(json_extract(q.snapshot,'$.tripCost'),json_extract(q.snapshot,'$.travel')) AS cost,
  json_extract(q.snapshot,'$.mode') AS mode
  FROM bookings b JOIN slots s ON s.id=b.slot_id JOIN booking_quotes q ON q.booking_id=b.id
@@ -7,7 +8,7 @@ const eligible=`SELECT b.id,s.start_at,b.city,b.name,b.address,g.group_id,
  WHERE b.status='confirmed' AND COALESCE(d.final_status,'')!='cancelled' AND t.booking_id IS NULL
  AND json_extract(q.snapshot,'$.remote')=0 AND json_extract(q.snapshot,'$.travel') IS NOT NULL AND b.city!='Kitee' AND COALESCE(json_extract(q.snapshot,'$.giftCoversTravel'),0)=0`;
 const common=`WITH eligible AS (${eligible}), target AS (SELECT * FROM eligible WHERE id=?)`;
-const matches="substr(e.start_at,1,10)=substr(t.start_at,1,10) AND e.city=t.city AND e.mode=t.mode";
+const matches="substr(e.start_at,1,10)=substr(t.start_at,1,10) AND e.city=t.city AND e.mode=t.mode AND e.test_order=t.test_order";
 const rankedTrip=common+`, ranked AS (SELECT e.id,e.cap,COUNT(*) OVER() AS n,
  CASE WHEN t.group_id IS NULL OR COUNT(*) OVER()=1 THEN e.cap ELSE MIN(e.cost) OVER() END AS pool,
  ROW_NUMBER() OVER(ORDER BY e.start_at,e.id) AS pos
@@ -18,8 +19,8 @@ const shareExpr="MIN(cap,CAST(pool/n AS INTEGER)+(pos<=pool%n))";
 export const financeTripSharesCTE=`WITH eligible AS (${eligible}), buckets AS (
  SELECT id,cap,COUNT(*) OVER bucket AS n,
  CASE WHEN group_id IS NULL OR COUNT(*) OVER bucket=1 THEN cap ELSE MIN(cost) OVER bucket END AS pool,
- ROW_NUMBER() OVER(PARTITION BY substr(start_at,1,10),city,mode,COALESCE(group_id,id) ORDER BY start_at,id) AS pos
- FROM eligible WINDOW bucket AS (PARTITION BY substr(start_at,1,10),city,mode,COALESCE(group_id,id))
+ ROW_NUMBER() OVER(PARTITION BY substr(start_at,1,10),city,mode,test_order,COALESCE(group_id,id) ORDER BY start_at,id) AS pos
+ FROM eligible WINDOW bucket AS (PARTITION BY substr(start_at,1,10),city,mode,test_order,COALESCE(group_id,id))
  ), estimated AS (SELECT id,${shareExpr} AS share FROM buckets)`;
 
 export const departureSQL=rankedTrip+`
@@ -51,8 +52,14 @@ export async function ownerTripGroup(req,url,db,{parse,reply,fail}){
  try{
   // Validation and membership replacement are performed in the same SQLite statement.
   // A new group id is also a revision token, so two open admin tabs cannot overwrite one another.
-  await db.prepare(`INSERT INTO trip_group_changes(id,anchor_id,expected_group,booking_ids,changed_at)
-   VALUES(?,?,?,?,?)`).bind(crypto.randomUUID(),id,previous,JSON.stringify(selected),new Date().toISOString()).run();
+  const ids=JSON.stringify(selected);
+  const saved=await db.prepare(`INSERT INTO trip_group_changes(id,anchor_id,expected_group,booking_ids,changed_at)
+   SELECT ?,?,?,?,? WHERE NOT EXISTS(
+    SELECT 1 FROM json_each(?) j
+    WHERE EXISTS(SELECT 1 FROM finance_test_order_exclusions x WHERE x.order_id=j.value)
+      <> EXISTS(SELECT 1 FROM finance_test_order_exclusions x WHERE x.order_id=?)
+   )`).bind(crypto.randomUUID(),id,previous,ids,new Date().toISOString(),ids,id).run();
+  if(!saved.meta.changes)return fail('Тестовые и реальные заказы нельзя объединять в одну поездку.',409);
  }catch(error){
   if(String(error?.message||error).includes('trip group changed'))return fail('Состав поездки изменился или выезд уже зафиксирован. Обновите список.',409);
   throw error;
