@@ -488,6 +488,39 @@ function render(){
    }
   }
   if(v.quote_summary)textBlock(item,'p','Зафиксировано при отправке · '+v.quote_summary);
+  if(v.final_status==='completed'){
+   const bonusBox=el('details',undefined,'booking-bonus');
+   bonusBox.append(el('summary',v.bonus_code?'Подарочный бонус 5 € выдан':'Подарочный бонус 5 €'));
+   if(v.bonus_code){
+    const expired=typeof v.bonus_expires==='string'&&v.bonus_expires<new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki'}).format(new Date());
+    if(v.bonus_used)textBlock(bonusBox,'p','Код '+v.bonus_code+' уже использован для другой заявки.');
+    else if(v.bonus_state==='disabled'||expired)textBlock(bonusBox,'p','Код '+v.bonus_code+(expired?' больше не действует.':' отключён.'));
+    else{
+     const expires=v.bonus_expires.split('-').reverse().join('.');
+     const share='Спасибо, что пригласили Деда Мороза! Ваш код '+v.bonus_code+' даёт скидку 5 € на один заказ Pakkasukko. Используйте его сами или подарите другу. Введите код при заказе до '+expires+' включительно: '+location.origin+'/#booking';
+     const field=el('textarea');field.readOnly=true;field.rows=3;field.value=share;field.setAttribute('aria-label','Текст с кодом для клиента');
+     bonusBox.append(field);
+     const notice=textBlock(bonusBox,'p','','status');notice.setAttribute('role','status');
+     button(bonusBox,'Копировать текст с кодом',async()=>{
+      try{await navigator.clipboard.writeText(share);notice.textContent='Скопировано.';}
+      catch{field.focus();field.select();notice.textContent='Текст выделен, его можно скопировать.';}
+     });
+    }
+   }else{
+    textBlock(bonusBox,'p','Выдайте один код после полной оплаты и проведения визита. Клиент сможет использовать его сам или подарить другу.');
+    const form=el('form');const label=el('label','Визит полностью оплачен');
+    const paid=el('input');paid.type='checkbox';paid.required=true;label.prepend(paid);form.append(label);
+    const issue=el('button','Выдать код на 5 €');issue.type='submit';form.append(issue);
+    const feedback=textBlock(form,'p','','status');feedback.setAttribute('role','status');
+    form.onsubmit=async event=>{
+     event.preventDefault();if(!paid.checked)return;issue.disabled=true;
+     try{await request('/api/admin/bookings/issue-bonus','POST',{id:v.id,paidInFull:true});await reload();}
+     catch(error){feedback.textContent=error.message;}finally{issue.disabled=false;}
+    };
+    bonusBox.append(form);
+   }
+   item.append(bonusBox);
+  }
   if(v.message)textBlock(item,'p',v.message);
   const preparation=el('details'),heading=el('summary','✎ Редактировать заказ · подготовка праздника');
   preparation.append(heading);
@@ -557,7 +590,7 @@ async function refreshGifts(){
   for(const gift of codes){
    const row=document.createElement('li');
    const amount=gift.kind==='percent'?' '+gift.value+'%': ['fixed','certificate'].includes(gift.kind)?' '+(gift.value/100).toFixed(2)+' €':'';
-   row.textContent=gift.code+' · '+giftKinds[gift.kind]+amount+' · '+(gift.booking_id?'Использован':({gifted:'Выдан',published:'Опубликован',disabled:'Отключён'}[gift.state]))+(gift.expires?' · до '+gift.expires:'');
+   row.textContent=gift.code+' · '+(gift.bonus_origin?'Подарочный бонус':giftKinds[gift.kind])+amount+' · '+(gift.booking_id?'Использован':({gifted:'Выдан',published:'Опубликован',disabled:'Отключён'}[gift.state]))+(gift.expires?' · до '+gift.expires:'');
    if(!gift.booking_id&&gift.state!=='disabled'){
     const disable=document.createElement('button');disable.type='button';disable.textContent='Отключить';
     disable.onclick=async()=>{try{await request('/api/admin/gift-codes','POST',{action:'disable',code:gift.code});await refreshGifts();}catch(error){giftMessage.textContent=error.message;}};
