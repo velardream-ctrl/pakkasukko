@@ -40,13 +40,13 @@ export function applyOrderFilter(doc,filter){
  if(!Object.hasOwn(orderFilterTitles,filter))filter='all';
  const cards=[...doc.querySelectorAll('#bookingList [data-booking-group]')];
  let visible=0;
- for(const card of cards){card.hidden=filter==='all'?card.dataset.bookingGroup==='trash':card.dataset.bookingGroup!==filter;if(!card.hidden)visible++;}
+ for(const card of cards){card.hidden=filter==='all'?!['pending','confirmed'].includes(card.dataset.bookingGroup):card.dataset.bookingGroup!==filter;if(!card.hidden)visible++;}
  for(const link of doc.querySelectorAll('[data-order-filter]')){
   if(link.dataset.orderFilter===filter)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
  }
  let visibleVideo=0;
  for(const card of doc.querySelectorAll('#videoOrderList [data-video-order-group]')){
-  card.hidden=filter==='all'?card.dataset.videoOrderGroup==='trash':card.dataset.videoOrderGroup!==filter;
+  card.hidden=filter==='all'?!['pending','confirmed'].includes(card.dataset.videoOrderGroup):card.dataset.videoOrderGroup!==filter;
   if(!card.hidden)visibleVideo++;
  }
  const video=doc.getElementById('videoOrdersPanel');
@@ -55,7 +55,7 @@ export function applyOrderFilter(doc,filter){
  visible+=visibleVideo;
  const empty=doc.getElementById('bookingEmpty');if(empty){
   empty.hidden=visible!==0||Boolean(videoError);
-  empty.textContent=({all:'Заявок пока нет.',pending:'Нет заявок, ожидающих согласования.',confirmed:'Нет подтверждённых заказов.',completed:'Нет выполненных заказов.',history:'Архив пока пуст.',trash:'Корзина пуста.'})[filter];
+  empty.textContent=({all:'Нет активных заявок.',pending:'Нет заявок, ожидающих согласования.',confirmed:'Нет подтверждённых заказов.',completed:'Нет выполненных заказов.',history:'Архив пока пуст.',trash:'Корзина пуста.'})[filter];
  }
  return visible;
 }

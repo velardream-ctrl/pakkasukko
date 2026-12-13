@@ -43,7 +43,7 @@ test('overview cards open distinct order filters, preserving order controls and 
  go('#orders/completed');assert.deepEqual(visible(),['a']);
  go('#orders/history');assert.deepEqual(visible(),['d']);
  go('#orders/trash');assert.deepEqual(visible(),['t']);
- go('#orders');assert.deepEqual(visible(),['p','c','a','d']);assert.equal(d.getElementById('videoOrdersPanel').hidden,false);assert.equal(d.querySelector('#p input').value,'draft');
+ go('#orders');assert.deepEqual(visible(),['p','c']);assert.equal(d.getElementById('videoOrdersPanel').hidden,false);assert.equal(d.querySelector('#p input').value,'draft');
  d.getElementById('p').remove();go('#orders/pending');assert.equal(d.getElementById('bookingEmpty').hidden,false);assert.match(d.getElementById('bookingEmpty').textContent,/Нет заявок/);
  dom.window.close();
 });
@@ -63,7 +63,7 @@ test('video orders appear in matching filters and count toward approval',()=>{
  for(const {status} of orders){
   const card=doc.createElement('article');
   card.id='video-'+status;
-  card.dataset.videoOrderGroup=['pending','confirmed'].includes(status)?status:'history';
+  card.dataset.videoOrderGroup=['pending','confirmed','completed'].includes(status)?status:'history';
   doc.getElementById('videoOrderList').append(card);
  }
  const panel=doc.getElementById('videoOrdersPanel');
@@ -75,9 +75,11 @@ test('video orders appear in matching filters and count toward approval',()=>{
  applyOrderFilter(doc,'confirmed');
  assert.deepEqual(visible(),['video-confirmed']);
  applyOrderFilter(doc,'history');
- assert.deepEqual(visible(),['video-completed','video-declined','video-cancelled']);
+ assert.deepEqual(visible(),['video-declined','video-cancelled']);
+ applyOrderFilter(doc,'completed');
+ assert.deepEqual(visible(),['video-completed']);
  applyOrderFilter(doc,'all');
- assert.equal(visible().length,5);
+ assert.deepEqual(visible(),['video-pending','video-confirmed']);
  const state={bookings:[],videoOrders:orders};
  assert.deepEqual(updateAdminOverview(doc,state),{pending:1,confirmed:1,free:0,unread:0});
  assert.equal(doc.querySelector('[data-admin-count=orders]').textContent,'1');

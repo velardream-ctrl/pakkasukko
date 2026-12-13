@@ -1,6 +1,6 @@
 import {appendOrderHistoryActions} from './order-history-admin.js?v=1';
 import {markControlValues,reconcileCards} from './admin-live.js?v=1';
-import {appendSubmittedAt} from './admin-shell.js?v=9-order-history';
+import {appendSubmittedAt} from './admin-shell.js?v=10-active-orders';
 
 export async function renderVideoOrders(box,request,onLoaded){
  const doc=box.ownerDocument;
@@ -37,12 +37,21 @@ export async function renderVideoOrders(box,request,onLoaded){
   const notes=field('Заметки / согласованная стоимость',el('textarea'));notes.value=v.notes||'';notes.maxLength=1500;
   const message=el('p');message.setAttribute('role','status');
   const button=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();await renderVideoOrders(box,request,onLoaded);}catch(e){message.textContent=e.message;}finally{b.disabled=false;}};item.append(b);};
-  button('Сохранить',async()=>{if(!date.value)throw Error('Укажите дату.');if(status.value!==v.status){
+  button('Сохранить',async()=>{if(!date.value)throw Error('Укажите дату.');const finishing=v.status!=='completed'&&status.value==='completed';
+  if(status.value!==v.status&&!finishing){
    const prompt=status.value==='confirmed'?'Поставить заказ в работу и отправить уведомление клиенту?':'Изменить статус заказа?';
-   if(!confirm(prompt))throw Error('Изменения отменены.');
+   if(!doc.defaultView.confirm(prompt))throw Error('Изменения отменены.');
   }
   const result=await request('/api/admin/video-orders/update','POST',{id:v.id,deliveryDate:date.value,status:status.value,notes:notes.value});
-  if(result.notification==='failed')alert('Заказ поставлен в работу. Письмо не удалось отправить. Сообщите клиенту вручную.');});
+  if(finishing){
+   card.open=false;
+   card.dataset.videoOrderGroup='completed';
+   const current=doc.querySelector('[data-order-filter][aria-current="page"]')?.dataset.orderFilter;
+   if(current&&current!=='completed')card.hidden=true;
+   const updateStatus=doc.getElementById('videoOrderUpdateStatus');
+   if(updateStatus)updateStatus.textContent='Статус сохранён. Заказ теперь в разделе «Выполненные».';
+  }
+  if(result.notification==='failed')doc.defaultView.alert('Заказ поставлен в работу. Письмо не удалось отправить. Сообщите клиенту вручную.');});
   if(['cancelled','declined','completed'].includes(v.status))appendOrderHistoryActions(item,actions);
   item.append(message);markControlValues(item);fragment.append(card);
  }
