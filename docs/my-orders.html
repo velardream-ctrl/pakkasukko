@@ -31,6 +31,13 @@
   </section>
   <h3>Ваш исходный запрос</h3><div id="originalMessage" class="message"></div>
  </section>
+ <section class="paper" id="visitAckPanel" hidden aria-labelledby="visitAckHeading">
+  <h2 id="visitAckHeading">Как прошёл визит?</h2>
+  <p>Если хотите, отметьте, что визит вам понравился и сейчас у вас нет замечаний.</p>
+  <button type="button" class="secondary" id="visitAckConfirm" aria-describedby="visitAckHelp">Визитом доволен(а), замечаний сейчас нет</button>
+  <p class="hint" id="visitAckHelp">Это добровольно. Отметка не подтверждает оплату и не лишает вас права обратиться с претензией.</p>
+  <p id="visitAckStatus" role="status" aria-live="polite"></p>
+ </section>
  <section class="paper" id="bonusPanel" hidden><h2>Подарочный бонус 5 €</h2><p id="bonusExpiry"></p><div id="bonusActive" hidden><label for="bonusText">Текст и код, которыми можно поделиться</label><textarea id="bonusText" readonly rows="4"></textarea><button type="button" class="secondary" id="copyBonus">Копировать код</button></div><p id="bonusStatus" role="status"></p></section>
  <section class="paper" id="meetingPanel" hidden><h2>Как встретить Деда Мороза</h2><div id="meetingNotes" class="notes"></div></section>
  <section class="paper"><h2>Дополнения к заявке</h2>
@@ -46,4 +53,4 @@
  </section>
 </section>
 <p class="foot"><a href="/">На сайт Pakkasukko</a> · <a href="/privacy.html">Конфиденциальность</a></p>
-</main><script type="module" src="/my-orders.js?v=3-price"></script></body></html>
+</main><script type="module" src="/my-orders.js?v=3-price-visit-ack"></script></body></html>

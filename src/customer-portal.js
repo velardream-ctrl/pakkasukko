@@ -1,5 +1,6 @@
 import {readBookingPrice} from './customer-price.js';
 import {siteUrl} from './request-email.js';
+import {confirmCustomerAcknowledgement,readCustomerAcknowledgement} from './customer-acknowledgement.js';
 import {listWishProposals,reviewWishProposal,submitWishProposal,wishWindow} from './customer-wishes.js';
 
 const linkAge=15*60*1000, inviteAge=48*60*60*1000, sessionAge=7*24*60*60*1000;
@@ -141,7 +142,8 @@ async function portalOrder(db,email,id){
  const {friend_gift_eligible,...publicOrder}=row;
  return {...publicOrder,bonus:bonus||null,friend_gift_pending:Boolean(friend_gift_eligible)&&row.status==='pending'&&!row.final_status,
   price:await readBookingPrice(db,id),notes:await orderNotes(db,id),
-  wish_window:wishWindow(row.start_at,row.status,row.final_status),wish_proposals:await listWishProposals(db,id)};
+  wish_window:wishWindow(row.start_at,row.status,row.final_status),wish_proposals:await listWishProposals(db,id),
+  visit_acknowledgement:row.status==='confirmed'&&row.final_status==='completed'?await readCustomerAcknowledgement(db,id):null};
 }
 async function orderNotes(db,id,ownerView=false){
  const rows=await db.prepare(`SELECT n.id,n.author,n.kind,COALESCE(p.body,r.body,n.body) AS body,n.created_at,
@@ -203,6 +205,12 @@ export async function customerAPI(req,env,ctx,url,{parse,reply,fail,mac,send,lim
    return fail('Заявка не найдена.',404);
   const price=await readBookingPrice(env.DB,id);
   return price?reply({price}):fail('Заявка не найдена.',404);
+ }
+ if(path==='/api/customer/acknowledge-visit'&&method==='POST'){
+  const data=await parse(req);
+  if(!validId(data?.id)||data?.acknowledged!==true)return fail('Подтвердите отметку о визите явно.');
+  const ack=await confirmCustomerAcknowledgement(env.DB,{id:data.id,email:current.email,bookingTables,owns});
+  return ack?reply({visit_acknowledgement:ack}):fail('Подтверждение доступно только по завершённому визиту из ваших заявок.',404);
  }
  if(path==='/api/customer/add-note'&&method==='POST'){
   const data=await parse(req);

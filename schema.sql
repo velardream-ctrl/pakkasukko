@@ -398,3 +398,17 @@ WHEN substr(NEW.old_start,1,10)<>substr(NEW.new_start,1,10)
 BEGIN
  DELETE FROM trip_group_members WHERE booking_id=NEW.booking_id;
 END;
+
+-- Optional post-visit customer affirmation; independent of all payment data.
+CREATE TABLE IF NOT EXISTS customer_visit_acknowledgements (
+ booking_id TEXT PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
+ confirmed_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS customer_visit_ack_completed_only BEFORE INSERT ON customer_visit_acknowledgements
+WHEN NOT EXISTS (
+ SELECT 1 FROM bookings b JOIN booking_details d ON d.booking_id=b.id
+ WHERE b.id=NEW.booking_id AND b.status='confirmed' AND d.final_status='completed'
+)
+BEGIN SELECT RAISE(ABORT,'visit not completed'); END;
+CREATE TRIGGER IF NOT EXISTS customer_visit_ack_immutable BEFORE UPDATE ON customer_visit_acknowledgements
+BEGIN SELECT RAISE(ABORT,'visit acknowledgement is immutable'); END;
