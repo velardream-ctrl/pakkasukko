@@ -3,7 +3,7 @@ import {attachBookingValidation,submissionId} from './booking-validation.js?v=1'
 import {mountLocalBookingNotice} from './local-booking-notice.js?v=1';
 import {earlyDecember,decemberSlotAllowed,decemberNotice} from './december-availability.js?v=1';
 import {deliveryConfig,deliveryLink} from './video-service.js';
-import {mountFares} from './fare-form.js?v=75';
+import {mountFares} from './fare-form.js?v=76-other-city-rail';
 import {holidayInfo,bookingPaymentMode,defaultFare} from './fares.js?v=75';
 import {fitTagline} from './tagline.js';
 import {applyGiftWorkshop,pageText,initial,bindPage,renderPage,deviceFor} from './site.js?v=78-city-display';
