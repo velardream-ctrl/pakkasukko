@@ -391,12 +391,14 @@ $('fareForm').onsubmit=async event=>{
  try{await request('/api/admin/travel-fare','POST',fares);state.fares=fares;renderPrepayments();status('fareStatus','Тариф сохранён. Города автоматически обновятся на главной странице и в форме бронирования.');}
  catch(e){status('fareStatus',e.message,true);}
 };
+let savingBookingEmail=false;
 async function reloadBookingState(){
  const panel=$('bookingChecklist');panel.replaceChildren();
  try{
    const response=await request('/api/admin/booking-state');
    status('bookingStateStatus',response.enabled?'Приём заявок ВКЛЮЧЁН.':'Приём заявок выключен. Свободное время видно в календаре.');
    $('mailConfirmed').checked=response.mailReceived;
+   if(!savingBookingEmail){$('autoBookingVerification').checked=response.autoEmailVerification===true;$('autoBookingVerification').disabled=false;}
    $('privacyConfirmed').checked=response.privacyConfirmed;
    for(const issue of response.missing)textBlock(panel,'p','Требуется: '+issue,'muted');
    if(!response.missing.length)textBlock(panel,'p','Настройки готовы. Приём заявок можно включать.','status');
@@ -405,6 +407,19 @@ async function reloadBookingState(){
    $('emailTestButton').disabled=!response.emailConfigured;
  }catch(e){status('bookingStateStatus',e.message,true);}
 }
+$('autoBookingVerification').onchange=async event=>{
+ const control=event.currentTarget,wanted=control.checked;
+ savingBookingEmail=true;control.disabled=true;
+ status('autoBookingVerificationStatus','Сохраняем…');
+ try{
+  const result=await request('/api/admin/booking-email-settings','POST',{autoEmailVerification:wanted});
+  control.checked=result.autoEmailVerification;
+  status('autoBookingVerificationStatus',result.autoEmailVerification?'Автоматическая отправка включена.':'Автоматическая отправка выключена.');
+ }catch(error){
+  control.checked=!wanted;
+  status('autoBookingVerificationStatus',error.message,true);
+ }finally{savingBookingEmail=false;control.disabled=false;}
+};
 $('emailTestButton').onclick=async()=>{
  status('emailTestStatus','Отправляем проверочное письмо…');
  try{const result=await request('/api/admin/email-test','POST',{});status('emailTestStatus',result.message);await reloadBookingState();}

@@ -37,6 +37,9 @@ body{background:#f2f4f5;color:#243747}.admin-top{background:#0a1b2a;color:#fff;p
 .booking-email-badge{display:inline-block;font:750 .86rem/1.35 Manrope,sans-serif;border:1px solid;padding:5px 10px;border-radius:20px;max-width:100%;overflow-wrap:anywhere}
 .booking-email-badge.email-verified{background:#e2f5e6;border-color:#94c7a1;color:#18522b}
 .booking-email-badge.email-unverified{background:#fce8e7;border-color:#dfaaa6;color:#892a2c}
+
+.admin-box .mail-setting{flex-direction:row;align-items:center;font-size:.95rem;gap:12px}
+.admin-box .mail-setting input[type=checkbox]{min-height:0;width:20px;height:20px;flex-shrink:0;accent-color:#15394e}
 </style><link rel="stylesheet" href="./form-fit.css?v=39"><link rel="stylesheet" href="./admin-shell.css?v=3"><link rel="stylesheet" href="./reviews.css?v=2"></head><body class="admin-app">
 <header class="admin-top"><div class="container"><a class="brand" href="./index.html"><img class="owner-logo" src="./assets/pakkasukko-medallion.png" width="40" height="40" alt=""><span class="brand-flake" hidden aria-hidden="true">✧</span> PAKKASUKKO</a><div><a href="./index.html">На сайт ↗</a> <button id="logout" class="hidden">Выйти</button></div></div></header>
 <main class="admin-main container"><div class="admin-login-title" id="adminLoginTitle"><p class="section-kicker" style="color:#97703f">УПРАВЛЕНИЕ ПРАЗДНИКАМИ</p><h1>Мастерская <em>Деда Мороза</em></h1></div>
@@ -85,7 +88,11 @@ body{background:#f2f4f5;color:#243747}.admin-top{background:#0a1b2a;color:#fff;p
 <div class="admin-actions">
 <button id="enableBookings" class="btn btn-dark" type="button">Включить приём заявок</button>
 <button id="disableBookings" class="btn btn-dark" type="button">Закрыть приём заявок</button>
-</div></section></section>
+</div></section>
+<section class="admin-box" id="bookingEmailSettings"><h2>Письма по заявкам</h2>
+<label class="mail-setting"><input type="checkbox" id="autoBookingVerification" disabled> Автоматически просить подтвердить новую заявку по email</label>
+<p>Первое письмо отправляется сразу после новой заявки из календаря. Это не подтверждает визит и не инициирует оплату. Второе письмо «Заявка подтверждена вами и в работе» отправляется вручную.</p>
+<p id="autoBookingVerificationStatus" class="status" role="status"></p></section></section>
 <section class="admin-page" data-admin-page="pricing" hidden><details class="admin-box" id="travelSettings"><summary>Стоимость поездки</summary><p>Kitee — точка выезда. Для автомобиля укажите расстояние в одну сторону, для поезда — общую цену билетов туда и обратно. Изменения действуют для новых заявок.</p><form id="fareForm"><div id="fareInputs" class="admin-grid"></div><div id="fareCities"></div><button type="button" id="addFareCity">Добавить город</button> <button class="btn btn-dark">Сохранить тариф</button><p id="fareStatus" role="status"></p></form></details>
 <details class="admin-box" id="prepaymentSettings">
  <summary>Оплата бронирования и предоплата по городам</summary>
@@ -147,4 +154,4 @@ body{background:#f2f4f5;color:#243747}.admin-top{background:#0a1b2a;color:#fff;p
 </section>
 
 </section></div><nav class="admin-mobile-nav" aria-label="Основная навигация"><a href="#overview" data-admin-link="overview"><span class="admin-nav-icon" aria-hidden="true">⌂</span><span>Обзор</span></a><a href="#orders" data-admin-link="orders"><span class="admin-nav-icon" aria-hidden="true">▤</span><span>Заказы</span><span class="admin-nav-count" data-admin-count="orders" hidden></span></a><a href="#calendar" data-admin-link="calendar"><span class="admin-nav-icon" aria-hidden="true">▦</span><span>Календарь</span></a><a href="#messages" data-admin-link="messages"><span class="admin-nav-icon" aria-hidden="true">✉</span><span>Сообщения</span><span class="admin-nav-count" data-admin-count="messages" hidden></span></a><a href="#more" data-admin-link="more"><span class="admin-nav-icon" aria-hidden="true">⋯</span><span>Ещё</span></a></nav></div>
-</main><script type="module" src="./admin.js?v=92"></script><script type="module" src="./reviews-admin.js?v=2"></script></body></html>
+</main><script type="module" src="./admin.js?v=93"></script><script type="module" src="./reviews-admin.js?v=2"></script></body></html>

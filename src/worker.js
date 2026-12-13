@@ -1,7 +1,7 @@
 import {receiveMail} from './inbound-mail.js';
 import {listMailbox,mailDetail,mailAction,markAllRead,unreadCount,saveSent,mailFiles} from './mailbox.js';
 import {requestEmail,siteUrl} from './request-email.js';
-import {dispatchReceipt,receiptStatusSql} from './booking-receipt-mail.js';
+import {dispatchReceipt,receiptStatusSql,bookingLinkKey} from './booking-receipt-mail.js';
 import {readPublicReviews,reviewsAdmin} from './reviews.js';
 import {santaLetterEmail} from './santa-letter.js';
 import {emailValid,phoneValid} from '../docs/booking-validation.js';
@@ -54,8 +54,8 @@ async function fareSettings(env){
  return saved?JSON.parse(saved):defaultFare;
 }
 async function bookingState(env){
- const [enabled,mailTest,mailReceived,privacyConfirmed]=await Promise.all([
-   setting(env,'enabled'),setting(env,'mail_test'),setting(env,'mail_received'),setting(env,'privacy_confirmed')
+ const [enabled,mailTest,mailReceived,privacyConfirmed,autoVerification]=await Promise.all([
+   setting(env,'enabled'),setting(env,'mail_test'),setting(env,'mail_received'),setting(env,'privacy_confirmed'),setting(env,'auto_booking_email_verification')
  ]);
  const missing=[];
  if(!env.DB)missing.push('Отдельная база D1');
@@ -68,7 +68,7 @@ async function bookingState(env){
  const canEnable=missing.length===0;
  return {enabled:enabled==='true'&&canEnable,requested:enabled==='true',canEnable,missing,
    mailTestSent:Boolean(mailTest),mailReceived:mailReceived==='true',
-   privacyConfirmed:privacyConfirmed==='true',emailConfigured:Boolean(env.OWNER_EMAIL&&env.FROM_EMAIL&&env.RESEND_API_KEY),
+   privacyConfirmed:privacyConfirmed==='true',autoEmailVerification:autoVerification!=='false',emailConfigured:Boolean(env.OWNER_EMAIL&&env.FROM_EMAIL&&env.RESEND_API_KEY),
    turnstileConfigured:Boolean(env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET)};
 }
 const fiNow=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).replace(' ','T');
@@ -155,7 +155,10 @@ async function api(req,env,ctx,url){
  if(path==='/api/confirm-request'&&method==='POST'){
    const {token}=await parse(req);
    const parts=typeof token==='string'&&token.match(/^([a-f0-9-]{36})\.(\d{13})\.([a-f0-9]{64})$/);
-   if(!parts||!same(parts[3],await mac(env.SESSION_SECRET,'booking-confirm/'+parts[1]+'.'+parts[2])))return fail('Ссылка недействительна.',400);
+   if(!parts)return fail('Ссылка недействительна.',400);
+   const payload='booking-confirm/'+parts[1]+'.'+parts[2];
+   const receiptKey=await bookingLinkKey(env.DB);
+   if(!(receiptKey&&same(parts[3],await mac(receiptKey,payload)))&&!(env.SESSION_SECRET&&same(parts[3],await mac(env.SESSION_SECRET,payload))))return fail('Ссылка недействительна.',400);
    const [,id,deadline]=parts;
    if(Date.now()>=Number(deadline))return fail('Срок действия ссылки истёк. Свяжитесь с Дедом Морозом.',410);
    const row=await env.DB.prepare("SELECT expires,program FROM booking_receipt_mail WHERE booking_id=? AND stage='verify'").bind(id).first();
@@ -165,7 +168,8 @@ async function api(req,env,ctx,url){
    return reply({ok:true});
  }
  if(path==='/api/bookings'&&method==='POST'){
-   if(!(await bookingState(env)).enabled)return fail('Приём заявок пока не включён.',503);
+   const bookingOptions=await bookingState(env);
+   if(!bookingOptions.enabled)return fail('Приём заявок пока не включён.',503);
    const site=await published(env),cards=site.cards||[];
    const input=await parse(req);
    if(deliveryConfig(site,input.service)?.mode==='delivery')return fail('Для этой услуги укажите дату получения в отдельной форме.',400);
@@ -249,6 +253,11 @@ async function api(req,env,ctx,url){
    statements.push(env.DB.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) VALUES(?,'verify',?,?)").bind(result.id,serviceCard(site,serviceId).title,0));
    if(key)statements.unshift(env.DB.prepare('INSERT INTO booking_submissions VALUES(?,?,?)').bind(key,fingerprint,JSON.stringify(result)));
    try{await env.DB.batch(statements);}catch(e){if(key){const previous=await replay();if(previous)return previous;}if(/gift_redemptions|gift code unavailable/.test(String(e)))return fail('Код уже использован или больше недействителен.',409);if(String(e).includes('NOT NULL'))return fail('Один из интервалов уже занят.',409);throw e;}
+   if(bookingOptions.autoEmailVerification){
+    ctx.waitUntil(dispatchReceipt(env,result.id,'verify','client',mac).catch(()=>{
+     console.warn('Pakkasukko booking verification dispatch failed');
+    }));
+   }
    const paymentLinks=receipts.filter(v=>v.paymentUrl);
    if(paymentLinks.length&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email||''))ctx.waitUntil((async()=>{try{const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'pakkasukko-auto-'+groupId},body:JSON.stringify(await santaLetterEmail(env,url.origin,{from:env.FROM_EMAIL,to:[b.email],subject:'Pakkasukko · счёт предоплаты',text:'Время временно зарезервировано. Для оплаты откройте защищённые ссылки:\n'+paymentLinks.map(v=>v.time+' · '+url.origin+v.paymentUrl).join('\n')+'\nБронь подтверждается только после поступления оплаты.'}))});if(!response.ok)console.warn('Advance email not accepted',response.status);}catch(e){console.warn('Advance email failed',e.message);}})());
    ctx.waitUntil(emailOwner(env,'Новая заявка Pakkasukko',[b.service,b.name,b.phone,b.email,b.city,b.message,...receipts.map(v=>v.time+' · '+v.address+' · '+v.summary)].join('\n')));
@@ -382,6 +391,12 @@ async function api(req,env,ctx,url){
    const b=await parse(req),r=await env.DB.prepare("DELETE FROM video_orders WHERE id=? AND status IN('cancelled','declined')").bind(clean(b.id,80)).run();return r.meta.changes?reply({ok:true}):fail('Сначала отмените или отклоните видеозаказ.',409);
  }
  if(path==='/api/admin/booking-state'&&method==='GET')return reply(await bookingState(env));
+ if(path==='/api/admin/booking-email-settings'&&method==='POST'){
+  const body=await parse(req);
+  if(typeof body?.autoEmailVerification!=='boolean')return fail('Укажите, отправлять ли письма автоматически.');
+  await setSetting(env,'auto_booking_email_verification',String(body.autoEmailVerification));
+  return reply({ok:true,autoEmailVerification:body.autoEmailVerification});
+ }
  if(path==='/api/admin/email-test'&&method==='POST'){
    if(!env.RESEND_API_KEY||!env.FROM_EMAIL||!env.OWNER_EMAIL)return fail('Сначала настройте почтовые параметры Resend.',409);
    try{

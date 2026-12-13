@@ -537,7 +537,11 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
   FROM_EMAIL:'from@example.test', RESEND_API_KEY:'test'});
  for (const key of ['enabled','mail_test','mail_received','privacy_confirmed'])
   sqlite.prepare('INSERT INTO booking_settings VALUES(?,?)').run(key,'true');
+ assert.equal((await request('admin/booking-email-settings',{autoEmailVerification:false})).status,401);
  await login();
+ assert.equal((await (await request('admin/booking-state')).json()).autoEmailVerification,true);
+ assert.equal((await request('admin/booking-email-settings',{autoEmailVerification:'false'})).status,400);
+ assert.equal((await request('admin/booking-email-settings',{autoEmailVerification:false})).status,200);
  await request('admin/slots',{startAt:'2099-12-24T10:00',minutes:30});
  const slot = sqlite.prepare('SELECT id FROM slots').get();
  const config = await (await request('public-config')).json();
@@ -551,7 +555,7 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
   return response;
  };
  const original = globalThis.fetch;
- const delivered = new Map();
+ const delivered = new Map(), attempts = new Map();
  let loseResponse = true;
  try {
   globalThis.fetch = async (url, options) => {
@@ -559,6 +563,7 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
    assert.equal(url,'https://api.resend.com/emails');
    const key = options.headers['Idempotency-Key'] || 'owner';
    const body = JSON.parse(options.body);
+   attempts.set(key,(attempts.get(key)||0)+1);
    if (delivered.has(key)) assert.deepEqual(delivered.get(key),body);
    delivered.set(key,body);
    if (key.includes('client/verify') && loseResponse) { loseResponse=false; throw Error('Simulated lost response'); }
@@ -610,6 +615,33 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
   assert.equal(delivered.get('booking-receipt/client/confirmed/'+id).subject,'Заявка подтверждена вами и в работе');
   assert.equal((await dashboard()).receipt_stage,'confirmed');
   assert.equal((await dashboard()).status,'pending');
+
+  // Shipping the setting turned on must not send anything for existing requests.
+  const secondTime='2099-12-24T11:00';
+  await request('admin/slots',{startAt:secondTime,minutes:30});
+  const secondSlot=sqlite.prepare('SELECT id FROM slots WHERE start_at=?').get(secondTime);
+  assert.equal((await request('admin/booking-email-settings',{autoEmailVerification:true})).status,200);
+  assert.equal(delivered.size,5);
+  const automatic={...payload,slotId:secondSlot.id,submissionKey:crypto.randomUUID()};
+  automatic.quoteToken=JSON.stringify(quote(config.fares,config.services.gift,payload.city,false,[secondTime]));
+  const added=await send('bookings',automatic);
+  assert.equal(added.status,201);
+  const next=await added.json();
+  assert.equal((await send('bookings',automatic)).status,201);
+  assert.equal(delivered.size,6); // One additional client verification, no new confirmation message.
+  const autoKey='booking-receipt/client/verify/'+next.id;
+  assert.equal(attempts.get(autoKey),1);
+  const autoMail=delivered.get(autoKey);
+  assert.deepEqual(autoMail.to,[payload.email]);
+  assert.match(autoMail.html,/pakkasukko-medallion\.png/);
+  assert.match(autoMail.subject,/ · № [A-F0-9]{8}$/);
+  assert.notEqual(autoMail.subject,first.subject);
+  const autoToken=autoMail.text.match(/confirm-request\.html#(\S+)/)[1];
+  env.SESSION_SECRET=crypto.randomUUID(); // A normal deploy must not invalidate the 48-hour link.
+  assert.equal((await send('confirm-request',{token:autoToken})).status,200);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM booking_receipt_mail WHERE booking_id=? AND stage='confirmed'").get(next.id).n,1);
+  assert.equal(sqlite.prepare('SELECT status FROM bookings WHERE id=?').get(next.id).status,'pending');
+  assert.equal(delivered.size,6); // Second email stays manual.
  } finally { globalThis.fetch=original; }
 });
 
