@@ -7,7 +7,7 @@ export function appendCustomerNotes(card,booking,request){
  const make=(tag,text,cls)=>{const node=doc.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
  const panel=make('details',undefined,'customer-notes-panel');
  const caption=make('summary','Связь с клиентом'+(booking.customer_note_count?' · пожелания: '+booking.customer_note_count:''));
- const explain=make('p','Эти записи увидит клиент в «Моих заявках». Внутренние заметки и подготовка программы не видны. Опубликованные записи не редактируются; уточнение можно добавить отдельным сообщением.');
+ const explain=make('p','Эти записи увидит клиент в «Моих заявках». Внутренние заметки и подготовка программы не видны. Свои записи можно исправить после сохранения. Пожелания клиента изменить нельзя.');
  const feed=make('div',undefined,'customer-note-feed');feed.setAttribute('aria-live','polite');
  const form=make('form');form.hidden=true;
  const kindLabel=make('label','Что добавить');
@@ -42,6 +42,7 @@ export function appendCustomerNotes(card,booking,request){
   };
   panel.append(invite,delivery);
  }
+ let editing=false;
  panel.append(feed,load,form);
  card.append(panel);
  function renderNotes(notes){
@@ -52,11 +53,56 @@ export function appendCustomerNotes(card,booking,request){
   for(const entry of notes){
    const item=make('article',undefined,'customer-note '+(entry.author==='client'?'customer-note-client':'customer-note-owner'));
    const stamp=new Date(entry.created_at);
-   item.append(make('strong',types[entry.kind]),make('small',Number.isNaN(+stamp)?'':time.format(stamp)),make('p',entry.body));
+   const edited=entry.edited_at?new Date(entry.edited_at):null;
+   const content=make('p',entry.body);
+   item.append(make('strong',types[entry.kind]),make('small',Number.isNaN(+stamp)?'':time.format(stamp)),content);
+   if(edited&&!Number.isNaN(+edited))item.append(make('small','Изменено: '+time.format(edited)));
+   if(entry.author==='owner'){
+    const actions=make('div',undefined,'customer-note-actions');
+    const edit=make('button','Редактировать');edit.type='button';
+    edit.onclick=()=>beginEdit(entry,item,content,edit);
+    actions.append(edit);item.append(actions);
+   }
    feed.append(item);
   }
  }
+ function beginEdit(entry,item,content,edit){
+  if(editing||load.disabled||publish.disabled)return;
+  editing=true;content.hidden=true;edit.hidden=true;
+  const otherButtons=[...feed.querySelectorAll('button')].filter(button=>button!==edit);
+  for(const button of [load,publish,...otherButtons])button.disabled=true;
+  const editor=make('form',undefined,'customer-note-edit');
+  const label=make('label','Текст для клиента');
+  const input=make('textarea');input.value=entry.body;input.required=true;input.maxLength=2000;input.rows=4;
+  label.append(input);
+  const controls=make('div',undefined,'customer-note-actions');
+  const save=make('button','Сохранить изменения','confirm');save.type='submit';
+  const cancel=make('button','Отмена');cancel.type='button';
+  const result=make('p','','status');result.setAttribute('role','status');
+  controls.append(save,cancel);
+  editor.append(label,controls,result);item.append(editor);
+  const finish=()=>{
+   editing=false;editor.remove();content.hidden=false;edit.hidden=false;
+   for(const button of [load,publish,...otherButtons])button.disabled=false;
+  };
+  cancel.onclick=()=>{finish();edit.focus();};
+  editor.onsubmit=async event=>{
+   event.preventDefault();
+   const text=input.value.trim();
+   if(!text){result.textContent='Напишите текст дополнения.';return;}
+   if(text===entry.body){finish();edit.focus();return;}
+   save.disabled=true;cancel.disabled=true;input.readOnly=true;result.textContent='Сохраняем…';
+   try{
+    const response=await request('/api/admin/bookings/customer-notes','PATCH',{id:booking.id,noteId:entry.id,version:entry.version,body:text});
+    finish();renderNotes(response.notes);
+    feedback.textContent='Изменения сохранены. Клиент увидит новый текст.';
+    feedback.tabIndex=-1;feedback.focus();
+   }catch(error){result.textContent=error.message;save.disabled=false;cancel.disabled=false;input.readOnly=false;}
+  };
+  input.focus();
+ }
  async function refresh(){
+  if(editing)return;
   load.disabled=true;
   try{const response=await request('/api/admin/bookings/customer-notes?id='+encodeURIComponent(booking.id));renderNotes(response.notes);}
   catch(error){feed.replaceChildren(make('p',error.message,'error'));}
@@ -67,7 +113,7 @@ export function appendCustomerNotes(card,booking,request){
  load.onclick=refresh;
  form.onsubmit=async event=>{
   event.preventDefault();const text=body.value.trim();
-  if(!text)return;
+  if(!text||editing)return;
   publish.disabled=true;feedback.textContent='Сохраняем…';
   try{
    const response=await request('/api/admin/bookings/customer-notes','POST',{id:booking.id,kind:kind.value,body:text});
