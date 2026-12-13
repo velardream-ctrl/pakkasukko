@@ -251,7 +251,7 @@ async function api(req,env,ctx,url){
      if(gift)statements.push(env.DB.prepare('INSERT INTO gift_redemptions VALUES(?,?,?)').bind(gift.code,id,now()));
      let paymentUrl;
      if(autoEligible&&payment){const doc=autoAdvanceDocument({seller,order,serviceId,slot,quote:saved,hours:fares.prepayments.holdHours||24});const access=await createAdvanceAccess();doc.accessDigest=access.digest;statements.push(...advanceStatements(env.DB,id,doc,now()));paymentUrl='/api/advance/view?id='+id+'&token='+access.token;}
-     receipts.push({id,time:slot.start_at,address:order.address,summary:detail,...(paymentUrl?{paymentUrl}:{} )});
+     receipts.push({id,time:slot.start_at,address:order.address,summary:detail,friendGiftPending:!(payment?.amount>0),...(paymentUrl?{paymentUrl}:{} )});
    }
    const result={id:receipts[0].id,receipts,status:'pending',summary:receipts.map(v=>v.summary).join(' / ')};
    statements.push(env.DB.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) VALUES(?,'verify',?,?)").bind(result.id,serviceCard(site,serviceId).title,0));
