@@ -1,3 +1,4 @@
+import {requestReceipt} from './request-receipt.js';
 export function showBookingReceipt(result,service,city){
  const visits=result.receipts||[],payments=visits.filter(v=>v.paymentUrl);
  const dialog=document.createElement('dialog');dialog.className='booking-receipt';
@@ -9,7 +10,7 @@ export function showBookingReceipt(result,service,city){
  const topClose=node('button','×',dialog,'receipt-close');topClose.type='button';topClose.setAttribute('aria-label','Закрыть подтверждение');topClose.addEventListener('click',dismiss);
  const decoration=node('div','✦　❄　✧　❄　✦',dialog,'receipt-stars');decoration.setAttribute('aria-hidden','true');
  const title=node('h2','🎄 Заявка принята!',dialog,'receipt-title');title.id='booking-receipt-title';
- const intro=node('p','Спасибо! Ваша встреча с Дедом Морозом стала на шаг ближе.',dialog,'receipt-intro');
+ const intro=node('p',requestReceipt,dialog,'receipt-intro');
  const body=node('div',null,dialog,'receipt-layout');
  const portrait=node('div',null,body,'receipt-portrait');portrait.setAttribute('aria-hidden','true');
  const photo=node('img',null,portrait);photo.src='./assets/pakkasukko-ded-moroz.webp';photo.alt='';photo.decoding='async';
@@ -42,6 +43,6 @@ export function showBookingReceipt(result,service,city){
  dialog.addEventListener('close',cleanup,{once:true});
  document.body.append(dialog);
  if(typeof dialog.showModal==='function'){dialog.showModal();close.focus({preventScroll:true});}
- else{dialog.remove();alert('Заявка принята! '+(payments.length?'Откройте счёт по ссылке под формой.':'Ожидайте согласования.')+' '+visits.map(v=>v.time.replace('T',' ')+' — '+v.address).join('; '));}
+ else{dialog.remove();alert(requestReceipt+' '+(payments.length?'Откройте счёт по ссылке под формой.':'Ожидайте согласования.')+' '+visits.map(v=>v.time.replace('T',' ')+' — '+v.address).join('; '));}
  return dialog;
 }

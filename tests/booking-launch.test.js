@@ -524,3 +524,91 @@ test('remember me extends the owner session and logout revokes it',async()=>{
  assert.equal((await request('admin/logout',{})).status,200);
  assert.equal((await request('admin/video-orders')).status,401);
 });
+
+test('new booking and explicit client confirmation each enqueue one distinct email', async () => {
+ const {request, login, sqlite, env} = fixture();
+ const tasks = [];
+ env.DB.batch = async statements => {
+  sqlite.exec('BEGIN');
+  try { for (const s of statements) s.run(); sqlite.exec('COMMIT'); }
+  catch (error) { sqlite.exec('ROLLBACK'); throw error; }
+ };
+ Object.assign(env, {TURNSTILE_SITE_KEY:'test', TURNSTILE_SECRET:'test', OWNER_EMAIL:'owner@example.test',
+  FROM_EMAIL:'from@example.test', RESEND_API_KEY:'test'});
+ for (const key of ['enabled','mail_test','mail_received','privacy_confirmed'])
+  sqlite.prepare('INSERT INTO booking_settings VALUES(?,?)').run(key,'true');
+ await login();
+ await request('admin/slots',{startAt:'2099-12-24T10:00',minutes:30});
+ const slot = sqlite.prepare('SELECT id FROM slots').get();
+ const config = await (await request('public-config')).json();
+ const payload = {service:'gift',city:'Tohmajärvi',slotId:slot.id,name:'Example',address:'Fictional Road 1',
+  phone:'123456',email:'guest@example.test',turnstileToken:'test',submissionKey:crypto.randomUUID()};
+ payload.quoteToken = JSON.stringify(quote(config.fares,config.services.gift,payload.city,false,['2099-12-24T10:00']));
+ const send = async (path, body) => {
+  const response = await worker.fetch(new Request('https://calendar.test/api/'+path, {method:'POST',
+   headers:{Origin:'https://calendar.test'}, body:JSON.stringify(body)}),env,{waitUntil:task=>tasks.push(task)});
+  await Promise.all(tasks.splice(0));
+  return response;
+ };
+ const original = globalThis.fetch;
+ const delivered = new Map();
+ let loseResponse = true;
+ try {
+  globalThis.fetch = async (url, options) => {
+   if (url.includes('siteverify')) return Response.json({success:true});
+   assert.equal(url,'https://api.resend.com/emails');
+   const key = options.headers['Idempotency-Key'] || 'owner';
+   const body = JSON.parse(options.body);
+   if (delivered.has(key)) assert.deepEqual(delivered.get(key),body);
+   delivered.set(key,body);
+   if (key.includes('client/verify') && loseResponse) { loseResponse=false; throw Error('Simulated lost response'); }
+   return Response.json({id:'test'});
+  };
+  sqlite.exec("CREATE TRIGGER fail_save BEFORE INSERT ON booking_receipt_mail BEGIN SELECT RAISE(ABORT,'test rollback'); END");
+  assert.equal((await send('bookings',payload)).status,500);
+  assert.equal(delivered.size,0);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM bookings').get().n,0);
+  sqlite.exec('DROP TRIGGER fail_save');
+  const submitted = await send('bookings',payload);
+  assert.equal(submitted.status,201);
+  const {id} = await submitted.json();
+  assert.equal((await send('bookings',payload)).status,201);
+  assert.equal(delivered.size,1,'only the existing owner notification is automatic');
+  const dashboard = async () => (await (await request('admin/dashboard')).json()).bookings[0];
+  const release = (stage,recipient) => request('admin/bookings/send-receipt',{id,stage,recipient});
+  assert.equal((await dashboard()).receipt_mail,'pending');
+  assert.equal((await release('verify','owner')).status,200);
+  const preview = delivered.get('booking-receipt/owner/verify/'+id);
+  assert.deepEqual(preview.to,[env.OWNER_EMAIL]);
+  assert.match(preview.text,/confirm-request.html#preview/);
+  assert.equal((await send('confirm-request',{token:'preview'})).status,400);
+  assert.equal((await release('verify','client')).status,502);
+  assert.equal((await dashboard()).receipt_mail,'failed');
+  assert.equal((await release('verify','client')).status,200);
+  assert.equal((await dashboard()).receipt_mail,'accepted');
+  const first = delivered.get('booking-receipt/client/verify/'+id);
+  assert.deepEqual(first.to,[payload.email]);
+  assert.ok(first.html.includes('Дед Мороз у порога'));
+  for (const privateValue of [payload.phone,payload.address,payload.name]) assert.ok(!first.text.includes(privateValue));
+  const token = first.text.match(/confirm-request\.html#(\S+)/)[1];
+  assert.equal((await send('confirm-request',{token:token+'a'})).status,400);
+  const get = await request('confirm-request');
+  assert.ok(get.status>=400);
+  assert.equal(delivered.size,3);
+  const realNow = Date.now;
+  try {
+   Date.now = () => Number(token.split('.')[1])+1;
+   assert.equal((await send('confirm-request',{token})).status,410);
+  } finally { Date.now = realNow; }
+  await Promise.all([send('confirm-request',{token}),send('confirm-request',{token})]);
+  assert.equal((await send('confirm-request',{token})).status,200);
+  assert.equal(delivered.size,3);
+  assert.equal((await release('confirmed','owner')).status,200);
+  assert.equal((await release('confirmed','client')).status,200);
+  assert.equal((await release('confirmed','client')).status,200);
+  assert.equal(delivered.size,5);
+  assert.equal(delivered.get('booking-receipt/client/confirmed/'+id).subject,'Заявка подтверждена вами и в работе');
+  assert.equal((await dashboard()).receipt_stage,'confirmed');
+  assert.equal((await dashboard()).status,'pending');
+ } finally { globalThis.fetch=original; }
+});
