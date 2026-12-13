@@ -334,10 +334,22 @@ CREATE TRIGGER IF NOT EXISTS portal_wish_proposals_initial_state BEFORE INSERT O
 WHEN NEW.status<>'pending' OR (NEW.note_id IS NOT NULL AND NOT EXISTS(
  SELECT 1 FROM portal_order_notes WHERE id=NEW.note_id AND booking_id=NEW.booking_id AND author='client'))
 BEGIN SELECT RAISE(ABORT,'invalid client wish proposal'); END;
-CREATE TRIGGER IF NOT EXISTS portal_wish_proposals_finalize_only BEFORE UPDATE ON portal_wish_proposals
-WHEN OLD.status<>'pending' OR NEW.status='pending' OR NEW.id<>OLD.id OR NEW.booking_id<>OLD.booking_id
+CREATE TABLE IF NOT EXISTS portal_wish_review_corrections (
+ proposal_id TEXT PRIMARY KEY REFERENCES portal_wish_proposals(id) ON DELETE CASCADE,
+ declined_at TEXT NOT NULL, corrected_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS portal_wish_proposals_review_transition BEFORE UPDATE ON portal_wish_proposals
+WHEN NOT ((OLD.status='pending' AND NEW.status IN ('approved','declined'))
+ OR (OLD.status='declined' AND NEW.status='approved')) OR NEW.id<>OLD.id OR NEW.booking_id<>OLD.booking_id
  OR NEW.note_id IS NOT OLD.note_id OR NEW.body<>OLD.body OR NEW.created_at<>OLD.created_at
 BEGIN SELECT RAISE(ABORT,'invalid client wish review'); END;
+DROP TRIGGER IF EXISTS portal_wish_proposals_finalize_only;
+CREATE TRIGGER IF NOT EXISTS portal_wish_proposals_log_correction AFTER UPDATE OF status ON portal_wish_proposals
+WHEN OLD.status='declined' AND NEW.status='approved'
+BEGIN
+ INSERT INTO portal_wish_review_corrections(proposal_id,declined_at,corrected_at)
+ VALUES(NEW.id,OLD.reviewed_at,NEW.reviewed_at);
+END;
 CREATE TRIGGER IF NOT EXISTS portal_wish_proposals_approve_new AFTER UPDATE OF status ON portal_wish_proposals
 WHEN NEW.status='approved' AND NEW.note_id IS NULL
 BEGIN
