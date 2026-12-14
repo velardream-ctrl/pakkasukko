@@ -1,7 +1,7 @@
 import {requestReceipt} from './request-receipt.js';
 import {attachBookingValidation,submissionId} from './booking-validation.js?v=1';
 import {mountLocalBookingNotice} from './local-booking-notice.js?v=1';
-import {earlyDecember,decemberSlotAllowed,decemberNotice} from './december-availability.js?v=1';
+import {earlyDecember,decemberSlotAllowed,decemberNotice} from './december-availability.js?v=2-calendar-authority';
 import {deliveryConfig,deliveryLink} from './video-service.js';
 import {mountFares} from './fare-form.js?v=76-other-city-rail';
 import {holidayInfo,bookingPaymentMode,defaultFare} from './fares.js?v=75';
@@ -112,7 +112,7 @@ async function activate(){
       area.replaceChildren();$('#slotId').value='';submit.disabled=true;
       submit.textContent=selectable?pageText(model,'chooseTime'):'Приём заявок пока закрыт';
       localNotice.update(select.value);
-      const matching=slots.filter(s=>s.start_at.startsWith(select.value)&&slotMinutes(s)>=fare.durationMinutes()&&decemberSlotAllowed(s,fare.selectedCity()));
+      const matching=slots.filter(s=>s.start_at.startsWith(select.value)&&slotMinutes(s)>=fare.durationMinutes()&&decemberSlotAllowed(s,fare.selectedCity(),s.return_by??null));
       const allowed=new Set(matching.map(s=>s.id));for(const id of chosen.keys())if(!allowed.has(id)){chosen.delete(id);addressInputs.delete(id);}
       if(!matching.length&&earlyDecember(select.value))area.textContent='Для выбранного города и продолжительности свободного времени нет. Выберите другой город или дату.';
       else if(!matching.length)area.textContent=slots.length?'На выбранную продолжительность свободных интервалов нет. Выберите другой день или продолжительность.':'Свободных интервалов сейчас нет. Расписание обновляется автоматически.';

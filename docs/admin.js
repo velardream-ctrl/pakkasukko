@@ -680,6 +680,25 @@ function render({live=false,skipCalendar=false}={}){
 }
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();try{await request('/api/admin/login','POST',Object.fromEntries(new FormData(e.currentTarget)));$('loginForm').reset();status('loginStatus','');await reload();}catch(err){status('loginStatus',err.message,true);}});
 $('logout').addEventListener('click',async()=>{try{await request('/api/admin/logout','POST');}finally{await reload();}});
+const travelCutoffDate=$('travelCutoffDate'),travelCutoffTime=$('travelCutoffTime');
+if(travelCutoffDate&&travelCutoffTime){
+ travelCutoffDate.value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Helsinki'}).format(new Date());
+ let loadedDate='',loadId=0;
+ const readCutoff=async()=>{
+  const id=++loadId,date=travelCutoffDate.value;loadedDate='';travelCutoffTime.disabled=true;
+  try{const data=await request('/api/admin/slots/travel-cutoffs');if(id!==loadId)return;travelCutoffTime.value=data.cutoffs?.[date]||'';loadedDate=date;status('travelCutoffStatus','');}
+  catch(e){if(id===loadId)status('travelCutoffStatus',e.message,true);}
+  finally{if(id===loadId)travelCutoffTime.disabled=false;}
+ };
+ travelCutoffDate.addEventListener('change',readCutoff);
+ $('travelCutoffForm').closest('details').addEventListener('toggle',e=>{if(e.currentTarget.open)void readCutoff();});
+ $('travelCutoffForm').addEventListener('submit',async e=>{
+  e.preventDefault();if(loadedDate!==travelCutoffDate.value){status('travelCutoffStatus','Сначала загрузите настройку выбранной даты.',true);return;}
+  const button=e.currentTarget.querySelector('button');button.disabled=true;
+  try{await request('/api/admin/slots/travel-cutoffs','POST',{date:loadedDate,returnBy:travelCutoffTime.value||null});status('travelCutoffStatus','Ограничение сохранено.');}
+  catch(err){status('travelCutoffStatus',err.message,true);}finally{button.disabled=false;}
+ });
+}
 $('slotForm').addEventListener('submit',async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget));try{await request('/api/admin/slots','POST',values);status('slotStatus','Интервал добавлен.');await reload();}catch(err){status('slotStatus',err.message,true);}});
 if(!preview)reload();
 
