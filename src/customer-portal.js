@@ -55,12 +55,12 @@ export async function beginPortalLogin(env,email,mac,send,{reuseActive=false}={}
  const insert=reuseActive
   ?env.DB.prepare('INSERT INTO portal_login_links(digest,email,expires) SELECT ?,?,? WHERE NOT EXISTS('+activeLink+')').bind(hashed,email,time+linkAge,email,time)
   :env.DB.prepare('INSERT INTO portal_login_links(digest,email,expires) VALUES(?,?,?)').bind(hashed,email,time+linkAge);
- const [, , saved]=await env.DB.batch([
+ const results=await env.DB.batch([
   env.DB.prepare('DELETE FROM portal_login_links WHERE digest IN (SELECT digest FROM portal_login_links WHERE expires<=? LIMIT 100)').bind(time),
   env.DB.prepare('DELETE FROM portal_sessions WHERE digest IN (SELECT digest FROM portal_sessions WHERE expires<=? LIMIT 100)').bind(time),
   insert
  ]);
- if(reuseActive&&!saved.meta.changes)return;
+ if(reuseActive&&!results[2].meta.changes)return;
  const url=siteUrl+'/my-orders#'+token;
  try{
   await send(env,email,'Pakkasukko · Ссылка для входа в «Мои заявки»',[
