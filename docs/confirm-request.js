@@ -28,9 +28,9 @@ button.onclick=async()=>{
   const response=await fetch('/api/confirm-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});
   const result=await response.json();
   if(!response.ok||result.ok!==true)throw Error(result.error||'Подтверждение не удалось. Попробуйте ещё раз.');
-  title.textContent='Заявка подтверждена вами';
+  title.textContent='Ваш email подтверждён';
   intro.hidden=true;
-  notice('Дед Мороз свяжется с вами, чтобы согласовать дату и время. Визит ещё не подтверждён, оплата не производилась. При первом подтверждении сайт отправляет отдельное письмо со ссылкой для входа в «Мои заявки». Если оно не придёт, запросите ссылку в кабинете.','success');
+  notice('Это подтверждает ваш email, но не меняет статус визита или оплаты. Проверьте почту: ссылка для входа в «Мои заявки» приходит отдельным письмом. Если письма нет, откройте исходную ссылку и нажмите кнопку ещё раз или запросите новую ссылку через «Мои заявки».','success');
   button.hidden=true;
   portal.hidden=false;
  }catch(error){
