@@ -178,13 +178,12 @@ async function api(req,env,ctx,url){
    if(Date.now()>=Number(deadline))return fail('Срок действия ссылки истёк. Свяжитесь с Дедом Морозом.',410);
    const row=await env.DB.prepare("SELECT expires,program FROM booking_receipt_mail WHERE booking_id=? AND stage='verify'").bind(id).first();
    if(row?.expires!==Number(deadline))return fail('Заявка не найдена.',404);
-   const saved=await env.DB.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) SELECT ?,'confirmed',?,? WHERE EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.id=? AND b.status='pending' AND d.final_status IS NULL) ON CONFLICT DO NOTHING").bind(id,row.program,row.expires,id).run();
-   if(!saved.meta.changes&&!await env.DB.prepare("SELECT 1 FROM booking_receipt_mail WHERE booking_id=? AND stage='confirmed'").bind(id).first())return fail('Заявка уже обработана владельцем.',409);
-   if(saved.meta.changes){
-    const customer=await env.DB.prepare('SELECT email FROM bookings WHERE id=?').bind(id).first();
-    const address=portalEmail(customer?.email);
-    if(address)ctx.waitUntil(beginPortalLogin(env,address,mac,sendEmail).catch(()=>console.warn('Pakkasukko could not email the customer sign-in link')));
-   }
+   const active="b.status IN ('pending','confirmed') AND d.final_status IS NULL AND NOT EXISTS(SELECT 1 FROM booking_trash t WHERE t.booking_id=b.id)";
+   await env.DB.prepare("INSERT INTO booking_receipt_mail(booking_id,stage,program,expires) SELECT ?,'confirmed',?,? WHERE EXISTS(SELECT 1 FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id WHERE b.id=? AND "+active+") ON CONFLICT DO NOTHING").bind(id,row.program,row.expires,id).run();
+   const customer=await env.DB.prepare("SELECT b.email FROM bookings b LEFT JOIN booking_details d ON d.booking_id=b.id JOIN booking_receipt_mail m ON m.booking_id=b.id AND m.stage='confirmed' WHERE b.id=? AND "+active).bind(id).first();
+   if(!customer)return fail('Эта заявка больше не активна. Свяжитесь с Дедом Морозом.',409);
+   const address=portalEmail(customer.email);
+   if(address)ctx.waitUntil(beginPortalLogin(env,address,mac,sendEmail,{reuseActive:true}).catch(()=>console.warn('Pakkasukko could not email the customer sign-in link')));
    return reply({ok:true});
  }
  if(path==='/api/bookings'&&method==='POST'){

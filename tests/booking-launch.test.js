@@ -558,7 +558,7 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
  const tasks = [];
  env.DB.batch = async statements => {
   sqlite.exec('BEGIN');
-  try { for (const s of statements) s.run(); sqlite.exec('COMMIT'); }
+  try { const results=statements.map(s=>s.run()); sqlite.exec('COMMIT'); return results; }
   catch (error) { sqlite.exec('ROLLBACK'); throw error; }
  };
  Object.assign(env, {TURNSTILE_SITE_KEY:'test', TURNSTILE_SECRET:'test', OWNER_EMAIL:'owner@example.test',
@@ -674,7 +674,8 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM booking_receipt_mail WHERE booking_id=? AND stage='confirmed'").get(next.id).n,1);
   assert.equal(sqlite.prepare('SELECT status FROM bookings WHERE id=?').get(next.id).status,'pending');
   assert.equal(delivered.size,6); // Manual order receipt remains independent.
-  assert.equal(portalLinks.length,2);
+  assert.equal(portalLinks.length,1,'one unexpired sign-in link serves both verified bookings for the same address');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM portal_login_links WHERE email=?').get(payload.email).n,1);
  } finally { globalThis.fetch=original; }
 });
 

@@ -41,20 +41,26 @@ const bookingTables=` FROM bookings b JOIN slots s ON s.id=b.slot_id
 async function hasOrders(db,email){
  return db.prepare('SELECT 1 AS yes'+bookingTables+' WHERE '+owns+' LIMIT 1').bind(email).first();
 }
-export async function beginPortalLogin(env,email,mac,send){
+export async function beginPortalLogin(env,email,mac,send,{reuseActive=false}={}){
  if(!await hasOrders(env.DB,email))return;
  const addressHash=await mac(env.SESSION_SECRET,'portal-mail-rate:'+email);
  const time=Date.now(), stamp=new Date(time).toISOString(), since=new Date(time-3600000).toISOString();
+ const activeLink='SELECT 1 FROM portal_login_links WHERE email=? AND booking_id IS NULL AND expires>?';
+ if(reuseActive&&await env.DB.prepare(activeLink).bind(email,time).first())return;
  const limited=await env.DB.prepare(`INSERT INTO attempts(kind,ip_hash,created_at)
   SELECT 'portal-mail',?,? WHERE (SELECT COUNT(*) FROM attempts WHERE kind='portal-mail' AND ip_hash=? AND created_at>=?)<3`)
   .bind(addressHash,stamp,addressHash,since).run();
  if(!limited.meta.changes)return;
  const token=random(), hashed=await digest('link',token);
- await env.DB.batch([
+ const insert=reuseActive
+  ?env.DB.prepare('INSERT INTO portal_login_links(digest,email,expires) SELECT ?,?,? WHERE NOT EXISTS('+activeLink+')').bind(hashed,email,time+linkAge,email,time)
+  :env.DB.prepare('INSERT INTO portal_login_links(digest,email,expires) VALUES(?,?,?)').bind(hashed,email,time+linkAge);
+ const results=await env.DB.batch([
   env.DB.prepare('DELETE FROM portal_login_links WHERE digest IN (SELECT digest FROM portal_login_links WHERE expires<=? LIMIT 100)').bind(time),
   env.DB.prepare('DELETE FROM portal_sessions WHERE digest IN (SELECT digest FROM portal_sessions WHERE expires<=? LIMIT 100)').bind(time),
-  env.DB.prepare('INSERT INTO portal_login_links(digest,email,expires) VALUES(?,?,?)').bind(hashed,email,time+linkAge)
+  insert
  ]);
+ if(reuseActive&&!results[2].meta.changes)return;
  const url=siteUrl+'/my-orders#'+token;
  try{
   await send(env,email,'Pakkasukko · Ссылка для входа в «Мои заявки»',[

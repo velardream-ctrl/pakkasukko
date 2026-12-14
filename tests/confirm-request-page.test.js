@@ -36,8 +36,10 @@ test('a real link calls the endpoint once and displays a separate success state'
  await action.onclick();
  assert.equal(called,1);
  assert.equal(action.hidden,true);
- assert.equal(window.document.getElementById('confirm-title').textContent,'Заявка подтверждена вами');
- assert.match(window.document.getElementById('confirm-status').textContent,/Визит ещё не подтверждён/);
+ assert.equal(window.document.getElementById('confirm-title').textContent,'Ваш email подтверждён');
+ assert.match(window.document.getElementById('confirm-status').textContent,/не меняет статус визита или оплаты/);
+ assert.match(window.document.getElementById('confirm-status').textContent,/нажмите кнопку ещё раз/);
+ assert.equal(window.document.getElementById('open-my-orders').hidden,false);
  window.close();
 });
 test('verification email preserves the paper and links while using a booking-specific subject',()=>{
