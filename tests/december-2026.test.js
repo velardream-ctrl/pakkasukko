@@ -8,7 +8,7 @@ import {holidayInfo,defaultFare,validFare} from '../docs/fares.js';
 import {launchHolidayRules} from '../src/competitive-tariffs.js';
 test('December schedule contains 30-minute slots, no dates after 23 December, and safe city-specific cutoffs',()=>{
  const slots=decemberSlots();assert.ok(slots.length>0);
- assert.equal(slots[0].start_at,'2026-12-02T10:00');assert.equal(slots.at(-1).end_at,'2026-12-23T13:30');
+ assert.equal(slots[0].start_at,'2026-12-02T10:00');assert.equal(slots.at(-1).end_at,'2026-12-23T19:00');
  for(const s of slots){assert.equal((Date.parse(s.end_at+'Z')-Date.parse(s.start_at+'Z'))/60000,30);assert.ok(decemberSlotAllowed(s,'Kitee'));assert.equal(decemberSlotAllowed(s,'Helsinki'),false);}
  const s=(day,start,end)=>({start_at:'2026-12-'+day+'T'+start,end_at:'2026-12-'+day+'T'+end});
  assert.equal(decemberSlotAllowed(s('02','11:00','11:30'),'Савонлинна'),true);
@@ -17,7 +17,12 @@ test('December schedule contains 30-minute slots, no dates after 23 December, an
  assert.equal(decemberSlotAllowed(s('03','12:30','13:00'),'Joensuu'),false);
  assert.equal(decemberSlotAllowed(s('15','18:30','19:00'),'Savonlinna'),true);
  assert.equal(decemberSlotAllowed(s('24','17:30','18:00'),'Helsinki'),true);
- assert.equal(cityEnd('2026-12-21','Kitee'),810);
+ for(const day of ['21','22','23']){
+  assert.equal(cityEnd('2026-12-'+day,'Kitee'),1140);
+  assert.equal(decemberSlotAllowed(s(day,'18:30','19:00'),'Savonlinna'),true);
+  assert.equal(decemberSlotAllowed(s(day,'19:00','19:30'),'Kitee'),false);
+  assert.equal(decemberSlotAllowed(s(day,'18:30','19:00'),'Helsinki'),false);
+ }
 });
 test('only existing New Year night is enabled; other rules and base prices preserved and can be re-enabled',()=>{
  const original={...defaultFare,holidayRules:launchHolidayRules};const next=nightOnlyFare(original);
@@ -39,7 +44,7 @@ test('one-time calendar migration preserves overlapping intervals, bookings, lat
  put.run('later','2026-12-24T17:30','2026-12-24T18:00','reserved','owner booking','2026-11-30');
  sql.prepare("INSERT INTO bookings(id,slot_id,service,name,phone,city,address,status,created_at) VALUES('booking','later','home','client','12345','Kitee','address','confirmed','2026-11-30')").run();
  const first=await applyDecember2026(db,'2026-12-01T10:00','2026-12-01T08:00:00Z');
- assert.equal(first.added,230);assert.equal(first.skipped,1);assert.equal(first.tariffChanged,true);
+ assert.equal(first.added,263);assert.equal(first.skipped,1);assert.equal(first.tariffChanged,true);
  assert.equal(sql.prepare("SELECT note FROM slots WHERE id='existing'").get().note,'owner block');
  assert.equal(sql.prepare("SELECT status FROM bookings WHERE id='booking'").get().status,'confirmed');
  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM slots WHERE start_at>='2026-12-24'").get().n,1);
