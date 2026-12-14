@@ -2,7 +2,7 @@ import {cityKey} from './city-distance.js';
 // Temporary local service dates only; December 24 onward is unchanged.
 export const localDecemberCities=['Китее','Пухос','Тохмаярви','Кесалахти','Ряаккюля','Йоэнсуу','Савонлинна'];
 export const decemberNotice='До 24 декабря Дед Мороз принимает заказы в Китее и ближайших районах: Пухос, Тохмаярви, Кесалахти, Ряаккюля, Йоэнсуу и Савонлинна. Более дальние поездки возможны с 24 декабря. Время выезда зависит от города; точный маршрут согласуем при подтверждении заявки.';
-const shortDays=new Set([2,5,21,22,23]),freeDays=new Set([6,12,13,15,19,20]);
+const shortDays=new Set([2,5]),freeDays=new Set([6,12,13,15,19,20,21,22,23]);
 const travel={kitee:0,puhos:30,'tohmajärvi':45,'kesälahti':45,'rääkkylä':60,joensuu:90,savonlinna:120};
 const clock=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
 const minute=s=>Number(s.slice(11,13))*60+Number(s.slice(14,16));
