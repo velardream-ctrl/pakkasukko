@@ -558,7 +558,7 @@ test('new booking and explicit client confirmation each enqueue one distinct ema
  const tasks = [];
  env.DB.batch = async statements => {
   sqlite.exec('BEGIN');
-  try { for (const s of statements) s.run(); sqlite.exec('COMMIT'); }
+  try { const results=statements.map(s=>s.run()); sqlite.exec('COMMIT'); return results; }
   catch (error) { sqlite.exec('ROLLBACK'); throw error; }
  };
  Object.assign(env, {TURNSTILE_SITE_KEY:'test', TURNSTILE_SECRET:'test', OWNER_EMAIL:'owner@example.test',
