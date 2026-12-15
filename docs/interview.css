@@ -9,16 +9,16 @@
 .interview-copy .interview-kicker{display:flex;align-items:center;gap:8px;color:#c5e9f5;font-weight:650;font-size:.81rem;letter-spacing:.08em;margin:0 0 16px}
 .interview-copy h2{color:#fff9ed;font-family:Georgia,serif;font-size:clamp(2rem,4vw,3.8rem);font-weight:400;line-height:1.04;margin:0 0 16px}
 .interview-copy h2 em{color:#eac48b;font-weight:400}
-.interview-copy p{color:#d8e6eb;line-height:1.55;margin:0 0 23px}
+.interview-copy p{color:#d8e6eb;line-height:1.55;white-space:pre-line;margin:0 0 23px}
 .interview-book{display:inline-flex;align-items:center;min-height:44px;color:#efcd9a;font-weight:600;text-underline-offset:5px}
 .interview-media{margin:0;min-width:0}
 .interview-frame{position:relative;aspect-ratio:16/9;min-height:0;border:1px solid #a9cbdb;border-radius:16px;overflow:hidden;background:#08121e;box-shadow:0 0 0 5px #b4e1f327,0 12px 25px #0006}
 .interview-frame iframe,.interview-play{position:absolute;inset:0;width:100%;height:100%;border:0}
 .interview-play{display:flex;align-items:flex-end;justify-content:center;cursor:pointer;background:#0c1a28;padding:0 12px 12px}
 .interview-play img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-.interview-play span{position:relative;display:inline-flex;gap:7px;align-items:center;min-height:44px;padding:8px 13px;border-radius:9px;color:#152130;background:#f2d3a0;font-weight:700;font-size:clamp(.85rem,2vw,1.05rem);box-shadow:0 3px 14px #0009}
+.interview-play-label{position:relative;display:inline-flex;gap:7px;align-items:center;min-height:44px;padding:8px 13px;border-radius:9px;color:#152130;background:#f2d3a0;font-weight:700;font-size:clamp(.85rem,2vw,1.05rem);box-shadow:0 3px 14px #0009}
 .interview-play:focus-visible{outline:3px solid #fff;outline-offset:-5px}
 .interview-media figcaption{margin-top:13px;font-size:.87rem;color:#c5d6e0;line-height:1.45}
 .interview-source{display:inline-block;color:#e9d1ad;text-underline-offset:3px}
-@media(max-width:760px){.interview-card{grid-template-columns:1fr;gap:16px}.interview-copy p{margin-bottom:8px}.interview-media{margin-top:1px}.interview-play span{min-height:40px}}
+@media(max-width:760px){.interview-card{grid-template-columns:1fr;gap:16px}.interview-copy p{margin-bottom:8px}.interview-media{margin-top:1px}.interview-play-label{min-height:40px}}
 @supports not (aspect-ratio:16/9){.interview-frame{height:0;padding-top:56.25%}}

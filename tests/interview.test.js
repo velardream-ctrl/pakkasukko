@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
+import {interviewTextDefaults} from '../docs/interview-copy.js';
 import {applyInterview} from '../docs/interview.js';
 import {bindPage,initial,renderPage} from '../docs/site.js';
 import worker from '../src/worker.js';
@@ -14,8 +15,11 @@ test('interview stays hidden by default, sits after About, and loads YouTube onl
  renderPage(doc,initial(),bindPage(doc),'phone');
  assert.equal(section.hidden,true);
  assert.equal(section.previousElementSibling.id,'about');
- applyInterview(doc,true);
+ applyInterview(doc,true,{...interviewTextDefaults,title:'Новогодняя встреча',description:'<b>Текст без разметки</b>'});
  assert.equal(section.hidden,false);
+ assert.equal(section.querySelector('[data-interview-text="title"]').textContent,'Новогодняя встреча');
+ assert.equal(section.querySelector('[data-interview-text="description"]').textContent,'<b>Текст без разметки</b>');
+ assert.equal(section.querySelector('[data-interview-text="description"] b'),null);
  assert.equal(section.querySelector('iframe'),null);
  section.querySelector('[data-interview-play]').click();
  assert.match(section.querySelector('iframe').src,/youtube-nocookie\.com\/embed\/Q-93_4ePMUU/);
@@ -38,7 +42,8 @@ test('owner can persist ON and OFF, public settings reveal only the flag',async(
     return rows.has(params[0])?{value:rows.get(params[0])}:null;
    },async run(){assert.match(sql,/INSERT INTO booking_settings/);rows.set(...params);}};
   },async first(){return null;}};
- }}};
+ },async batch(statements){for(const item of statements)await item.run();}
+ }};
  const base='https://santa.example';
  const call=(path,{auth=true,value,origin=base}={})=>worker.fetch(new Request(base+path,{
   method:value===undefined?'GET':'POST',
@@ -49,10 +54,14 @@ test('owner can persist ON and OFF, public settings reveal only the flag',async(
  assert.equal((await call(path,{auth:false,value:{enabled:true}})).status,401);
  assert.equal((await call(path,{value:{enabled:true},origin:'https://other.example'})).status,403);
  assert.equal((await call(path,{value:{enabled:'yes'}})).status,400);
- assert.deepEqual(await (await call(path)).json(),{enabled:true});
- assert.deepEqual(await (await call(path,{value:{enabled:true}})).json(),{enabled:true});
- assert.equal((await (await call('/api/public-config',{auth:false})).json()).interviewEnabled,true);
- assert.deepEqual(await (await call(path,{value:{enabled:false}})).json(),{enabled:false});
+ assert.deepEqual(await (await call(path)).json(),{enabled:true,text:interviewTextDefaults});
+ const text={...interviewTextDefaults,title:'Новогодняя встреча',accent:'',description:'Новый текст.'};
+ assert.equal((await call(path,{value:{enabled:false,text:{...text,description:' '}}})).status,400);
+ assert.deepEqual(await (await call(path,{value:{enabled:true,text}})).json(),{enabled:true,text});
+ const config=await (await call('/api/public-config',{auth:false})).json();
+ assert.equal(config.interviewEnabled,true);
+ assert.deepEqual(config.interviewText,text);
+ assert.deepEqual(await (await call(path,{value:{enabled:false}})).json(),{enabled:false,text});
  assert.equal((await (await call('/api/public-config',{auth:false})).json()).interviewEnabled,false);
- assert.deepEqual([...rows],[['homepage_interview','0']]);
+ assert.deepEqual([...rows],[['homepage_interview','0'],['homepage_interview_text',JSON.stringify(text)]]);
 });

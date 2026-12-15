@@ -1,4 +1,4 @@
-import {applyInterview} from './interview.js?v=1';
+import {applyInterview} from './interview.js?v=2';
 import {requestReceipt} from './request-receipt.js';
 import {attachBookingValidation,submissionId} from './booking-validation.js?v=1';
 import {mountLocalBookingNotice} from './local-booking-notice.js?v=1';
@@ -28,7 +28,7 @@ async function activate(){
     if(!configResp.ok) return;
     const config=await configResp.json();
     applyGiftWorkshop(document,config.giftWorkshop);
-    applyInterview(document,config.interviewEnabled);
+    applyInterview(document,config.interviewEnabled,config.interviewText);
     for(const [id,key] of [['priceGift','giftPrice'],['priceHome','homePrice'],['priceEvent','eventPrice'],['bio','bio'],['travel','travel']]){
       if(config.content&&typeof config.content[key]==='string'&&config.content[key])document.getElementById(id).textContent=config.content[key];
     }

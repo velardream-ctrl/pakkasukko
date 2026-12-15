@@ -1,8 +1,12 @@
 const videoId='Q-93_4ePMUU';
-export function applyInterview(doc,enabled){
+export function applyInterview(doc,enabled,text){
  const section=doc.getElementById('santa-interview');
  if(!section)return;
  section.hidden=enabled!==true;
+ for(const node of section.querySelectorAll('[data-interview-text]')){
+  const value=text?.[node.dataset.interviewText];
+  if(typeof value==='string')node.textContent=value;
+ }
  const poster=section.querySelector('[data-interview-play]');
  const frame=section.querySelector('[data-interview-frame]');
  if(section.hidden){frame?.replaceChildren();if(poster)poster.hidden=false;return;}
@@ -18,5 +22,43 @@ export function applyInterview(doc,enabled){
   frame.append(player);
   poster.hidden=true;
   player.focus();
+ });
+}
+
+export function mountInterviewSettings(panel,{request,report}){
+ if(!panel)return;
+ const form=panel.querySelector('form');
+ const fields=form.querySelector('fieldset');
+ let ready=false,loading=false;
+ const update=result=>{
+  form.elements.enabled.checked=result.enabled===true;
+  for(const node of form.querySelectorAll('[data-interview-input]')){
+   node.value=result.text?.[node.name]??'';
+  }
+ };
+ panel.addEventListener('toggle',async()=>{
+  if(!panel.open||ready||loading)return;
+  loading=true;
+  report('Загружаем настройки…');
+  try{
+   update(await request('/api/admin/interview'));
+   ready=true;
+   fields.disabled=false;
+   report('');
+  }catch(error){report(error.message,true);}
+  finally{loading=false;}
+ });
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(!ready||fields.disabled)return;
+  const text=Object.fromEntries(Array.from(form.querySelectorAll('[data-interview-input]'),node=>[node.name,node.value]));
+  const enabled=form.elements.enabled.checked;
+  fields.disabled=true;
+  try{
+   const result=await request('/api/admin/interview','POST',{enabled,text});
+   update(result);
+   report(result.enabled?'Текст сохранён. Интервью видно на главной.':'Текст сохранён. Интервью скрыто с главной.');
+  }catch(error){report(error.message,true);}
+  finally{fields.disabled=false;}
  });
 }
