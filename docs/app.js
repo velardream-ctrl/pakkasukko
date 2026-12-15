@@ -28,7 +28,7 @@ async function activate(){
     if(!configResp.ok) return;
     const config=await configResp.json();
     applyGiftWorkshop(document,config.giftWorkshop);
-    applyInterview(document,config.interviewEnabled,config.interviewText);
+    applyInterview(document,config.interviewEnabled,config.interviewText,config.interviewVideoUrl);
     for(const [id,key] of [['priceGift','giftPrice'],['priceHome','homePrice'],['priceEvent','eventPrice'],['bio','bio'],['travel','travel']]){
       if(config.content&&typeof config.content[key]==='string'&&config.content[key])document.getElementById(id).textContent=config.content[key];
     }

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
-import {interviewTextDefaults} from '../docs/interview-copy.js';
-import {applyInterview} from '../docs/interview.js';
+import {interviewTextDefaults,parseInterviewVideo} from '../docs/interview-copy.js';
+import {applyInterview,mountInterviewSettings} from '../docs/interview.js';
 import {bindPage,initial,renderPage} from '../docs/site.js';
 import worker from '../src/worker.js';
 
@@ -24,13 +24,20 @@ test('interview stays hidden by default, sits after About, and loads YouTube onl
  section.querySelector('[data-interview-play]').click();
  assert.match(section.querySelector('iframe').src,/youtube-nocookie\.com\/embed\/Q-93_4ePMUU/);
  assert.equal(section.querySelector('iframe').allowFullscreen,true);
+ applyInterview(doc,true,interviewTextDefaults,'https://www.youtube.com/watch?v=AbcDEF_1234');
+ assert.equal(section.querySelector('iframe'),null);
+ assert.equal(section.querySelector('[data-interview-play] img').hidden,true);
+ assert.equal(section.querySelector('.interview-source').href,'https://youtu.be/AbcDEF_1234');
+ section.querySelector('[data-interview-play]').click();
+ assert.match(section.querySelector('iframe').src,/youtube-nocookie\.com\/embed\/AbcDEF_1234/);
+
  applyInterview(doc,false);
  assert.equal(section.hidden,true);
  assert.equal(section.querySelector('iframe'),null);
  assert.equal(section.querySelector('[data-interview-play]').hidden,false);
 });
 
-test('owner can persist ON and OFF, public settings reveal only the flag',async()=>{
+test('owner can persist text, video and visibility; previous clients preserve video',async()=>{
  const token='a'.repeat(72), password='test-password', enc=new TextEncoder();
  const key=await crypto.subtle.importKey('raw',enc.encode(password),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  const digest=Buffer.from(await crypto.subtle.sign('HMAC',key,enc.encode('pakkasukko-owner-session:v2:'+token))).toString('hex');
@@ -54,14 +61,49 @@ test('owner can persist ON and OFF, public settings reveal only the flag',async(
  assert.equal((await call(path,{auth:false,value:{enabled:true}})).status,401);
  assert.equal((await call(path,{value:{enabled:true},origin:'https://other.example'})).status,403);
  assert.equal((await call(path,{value:{enabled:'yes'}})).status,400);
- assert.deepEqual(await (await call(path)).json(),{enabled:true,text:interviewTextDefaults});
+ assert.deepEqual(await (await call(path)).json(),{enabled:true,text:interviewTextDefaults,videoUrl:'https://youtu.be/Q-93_4ePMUU'});
  const text={...interviewTextDefaults,title:'Новогодняя встреча',accent:'',description:'Новый текст.'};
  assert.equal((await call(path,{value:{enabled:false,text:{...text,description:' '}}})).status,400);
- assert.deepEqual(await (await call(path,{value:{enabled:true,text}})).json(),{enabled:true,text});
+ const videoUrl='https://youtu.be/AbcDEF_1234';
+ assert.equal((await call(path,{value:{enabled:false,text,videoUrl:'https://example.com/watch?v=AbcDEF_1234'}})).status,400);
+ assert.equal(rows.size,0);
+ assert.deepEqual(await (await call(path,{value:{enabled:true,text,videoUrl:videoUrl+'?si=example'}})).json(),{enabled:true,text,videoUrl});
  const config=await (await call('/api/public-config',{auth:false})).json();
  assert.equal(config.interviewEnabled,true);
  assert.deepEqual(config.interviewText,text);
- assert.deepEqual(await (await call(path,{value:{enabled:false}})).json(),{enabled:false,text});
+ assert.equal(config.interviewVideoUrl,videoUrl);
+ assert.deepEqual(await (await call(path,{value:{enabled:false}})).json(),{enabled:false,text,videoUrl});
  assert.equal((await (await call('/api/public-config',{auth:false})).json()).interviewEnabled,false);
- assert.deepEqual([...rows],[['homepage_interview','0'],['homepage_interview_text',JSON.stringify(text)]]);
+ assert.deepEqual([...rows],[['homepage_interview','0'],['homepage_interview_text',JSON.stringify(text)],['homepage_interview_video','AbcDEF_1234']]);
+});
+
+test('short, watch and Shorts links parse; unrelated URLs do not',()=>{
+ for(const url of ['https://youtu.be/AbcDEF_1234','https://youtube.com/watch?v=AbcDEF_1234','https://www.youtube.com/shorts/AbcDEF_1234']){
+  assert.equal(parseInterviewVideo(url),'AbcDEF_1234');
+ }
+ for(const url of ['https://youtube.com/@channel','https://www.youtube.com/playlist?list=PLabc','https://youtu.be/no','http://youtu.be/AbcDEF_1234','https://youtube.com.example.org/watch?v=AbcDEF_1234']){
+  assert.equal(parseInterviewVideo(url),null);
+ }
+});
+
+test('admin form shows the current link and submits the replacement',async()=>{
+ const {window}=new JSDOM(readFileSync(new URL('../docs/admin.html',import.meta.url),'utf8'));
+ const panel=window.document.querySelector('#interviewSettings');
+ const form=panel.querySelector('form');
+ const calls=[];
+ mountInterviewSettings(panel,{request:async(path,method,payload)=>{
+  calls.push({path,method,payload});
+  return payload??{enabled:true,text:interviewTextDefaults,videoUrl:'https://youtu.be/Q-93_4ePMUU'};
+ },report(){}});
+ panel.open=true;
+ panel.dispatchEvent(new window.Event('toggle'));
+ await Promise.resolve();
+ assert.equal(form.elements.videoUrl.value,'https://youtu.be/Q-93_4ePMUU');
+ assert.equal(form.querySelector('fieldset').disabled,false);
+ form.elements.videoUrl.value='https://youtu.be/AbcDEF_1234';
+ form.dispatchEvent(new window.Event('submit',{cancelable:true}));
+ await Promise.resolve();
+ assert.equal(calls[1].payload.videoUrl,'https://youtu.be/AbcDEF_1234');
+ assert.equal(calls[1].payload.text.title,interviewTextDefaults.title);
+ window.close();
 });

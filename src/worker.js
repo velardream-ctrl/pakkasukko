@@ -1,4 +1,4 @@
-import {interviewTextDefaults,validateInterviewText} from '../docs/interview-copy.js';
+import {interviewTextDefaults,validateInterviewText,defaultInterviewVideoId,parseInterviewVideo,interviewVideoUrl} from '../docs/interview-copy.js';
 import {displayRouteCities,routeCities} from '../docs/route-cities.js';
 import {openPublicPageToSearch,publicSearchPage,searchDiscovery} from './public-search.js';
 import {ownerCashReceipt} from './cash-receipts.js';
@@ -73,6 +73,10 @@ async function interviewVisible(env){
 async function interviewCopy(env){
  const saved=await setting(env,'homepage_interview_text');
  try{return validateInterviewText(JSON.parse(saved))||interviewTextDefaults;}catch{return interviewTextDefaults;}
+}
+async function interviewVideo(env){
+ const saved=await setting(env,'homepage_interview_video');
+ return interviewVideoUrl(/^[A-Za-z0-9_-]{11}$/.test(saved)?saved:defaultInterviewVideoId);
 }
 async function fareSettings(env){
  const saved=await setting(env,'travel_fare');
@@ -149,7 +153,7 @@ async function api(req,env,ctx,url){
  if(path==='/api/public-config'&&method==='GET'){
    const state=await bookingState(env);
    const site=await published(env),content=await getContent(env);
-   return reply({site,content,fares:await fareSettings(env),publicCities:await selectedPublicCities(env),services:prices(site,content),turnstileSiteKey:state.enabled?env.TURNSTILE_SITE_KEY:'',bookingsEnabled:state.enabled,distanceLookup:await distanceSettings(env),giftWorkshop:await giftWorkshopSettings(env),interviewEnabled:await interviewVisible(env),interviewText:await interviewCopy(env)});
+   return reply({site,content,fares:await fareSettings(env),publicCities:await selectedPublicCities(env),services:prices(site,content),turnstileSiteKey:state.enabled?env.TURNSTILE_SITE_KEY:'',bookingsEnabled:state.enabled,distanceLookup:await distanceSettings(env),giftWorkshop:await giftWorkshopSettings(env),interviewEnabled:await interviewVisible(env),interviewText:await interviewCopy(env),interviewVideoUrl:await interviewVideo(env)});
  }
  if(path==='/api/gift-code'&&method==='POST'){
   if(!env.DB)return fail('Проверка кода временно недоступна.',503);
@@ -368,19 +372,22 @@ async function api(req,env,ctx,url){
  if(path==='/api/admin/tariffs/doorstep-2026'&&method==='POST')return reply(await applyDoorstepTariffs(env.DB));
  if(path==='/api/admin/tariffs/competitive-2026'&&method==='POST')return reply(await applyCompetitiveTariffs(env.DB));
  if(path==='/api/admin/interview'){
-  if(method==='GET')return reply({enabled:await interviewVisible(env),text:await interviewCopy(env)});
+  if(method==='GET')return reply({enabled:await interviewVisible(env),text:await interviewCopy(env),videoUrl:await interviewVideo(env)});
   if(method!=='POST')return fail('Метод не поддерживается.',405);
   if(req.headers.get('Origin')!==url.origin)return fail('Откройте настройки администратора на сайте.',403);
   const body=await parse(req);
   if(typeof body?.enabled!=='boolean')return fail('Укажите, показывать ли интервью.');
   const text=body.text===undefined?await interviewCopy(env):validateInterviewText(body.text);
   if(!text)return fail('Заполните текст интервью и проверьте длину полей.');
-  if(body.text===undefined)await setSetting(env,'homepage_interview',body.enabled?'1':'0');
+  const id=body.videoUrl===undefined?null:parseInterviewVideo(body.videoUrl);
+  if(body.videoUrl!==undefined&&!id)return fail('Укажите ссылку на конкретное видео YouTube.');
+  if(body.text===undefined&&!id)await setSetting(env,'homepage_interview',body.enabled?'1':'0');
   else await env.DB.batch([
    settingWrite(env,'homepage_interview',body.enabled?'1':'0'),
-   settingWrite(env,'homepage_interview_text',JSON.stringify(text))
+   ...(body.text===undefined?[]:[settingWrite(env,'homepage_interview_text',JSON.stringify(text))]),
+   ...(id?[settingWrite(env,'homepage_interview_video',id)]:[])
   ]);
-  return reply({enabled:body.enabled,text});
+  return reply({enabled:body.enabled,text,videoUrl:id?interviewVideoUrl(id):await interviewVideo(env)});
  }
  if(path==='/api/admin/gift-workshop'){
   if(method==='GET')return reply(await giftWorkshopSettings(env));

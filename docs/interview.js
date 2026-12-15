@@ -1,5 +1,5 @@
-const videoId='Q-93_4ePMUU';
-export function applyInterview(doc,enabled,text){
+import {defaultInterviewVideoId,parseInterviewVideo,interviewVideoUrl} from './interview-copy.js';
+export function applyInterview(doc,enabled,text,videoUrl){
  const section=doc.getElementById('santa-interview');
  if(!section)return;
  section.hidden=enabled!==true;
@@ -10,12 +10,24 @@ export function applyInterview(doc,enabled,text){
  const poster=section.querySelector('[data-interview-play]');
  const frame=section.querySelector('[data-interview-frame]');
  if(section.hidden){frame?.replaceChildren();if(poster)poster.hidden=false;return;}
- if(!poster||!frame||poster.dataset.bound)return;
+ if(!poster||!frame)return;
+ const id=parseInterviewVideo(videoUrl)||defaultInterviewVideoId;
+ const link=section.querySelector('[data-interview-text="source"]');
+ if(link)link.href=interviewVideoUrl(id);
+ if(poster.dataset.videoId!==id){
+  frame.replaceChildren();
+  poster.hidden=false;
+  poster.dataset.videoId=id;
+ }
+ const cover=poster.querySelector('img');
+ if(cover)cover.hidden=id!==defaultInterviewVideoId;
+ poster.classList.toggle('interview-play-generic',id!==defaultInterviewVideoId);
+ if(poster.dataset.bound)return;
  poster.dataset.bound='true';
  poster.addEventListener('click',()=>{
   const player=doc.createElement('iframe');
-  player.title='Интервью с Дедом Морозом у Бабушки Морошки';
-  player.src='https://www.youtube-nocookie.com/embed/'+videoId+'?autoplay=1&playsinline=1';
+  player.title=section.querySelector('h2')?.textContent?.trim()||'Видео Деда Мороза';
+  player.src='https://www.youtube-nocookie.com/embed/'+poster.dataset.videoId+'?autoplay=1&playsinline=1';
   player.referrerPolicy='strict-origin-when-cross-origin';
   player.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';
   player.allowFullscreen=true;
@@ -32,6 +44,7 @@ export function mountInterviewSettings(panel,{request,report}){
  let ready=false,loading=false;
  const update=result=>{
   form.elements.enabled.checked=result.enabled===true;
+  form.elements.videoUrl.value=result.videoUrl??interviewVideoUrl(defaultInterviewVideoId);
   for(const node of form.querySelectorAll('[data-interview-input]')){
    node.value=result.text?.[node.name]??'';
   }
@@ -55,9 +68,9 @@ export function mountInterviewSettings(panel,{request,report}){
   const enabled=form.elements.enabled.checked;
   fields.disabled=true;
   try{
-   const result=await request('/api/admin/interview','POST',{enabled,text});
+   const result=await request('/api/admin/interview','POST',{enabled,text,videoUrl:form.elements.videoUrl.value});
    update(result);
-   report(result.enabled?'Текст сохранён. Интервью видно на главной.':'Текст сохранён. Интервью скрыто с главной.');
+   report(result.enabled?'Настройки сохранены. Видео видно на главной.':'Настройки сохранены. Видео скрыто с главной.');
   }catch(error){report(error.message,true);}
   finally{fields.disabled=false;}
  });

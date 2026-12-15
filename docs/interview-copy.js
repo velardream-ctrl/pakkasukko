@@ -20,3 +20,19 @@ export function validateInterviewText(value){
  }
  return result;
 }
+
+export const defaultInterviewVideoId='Q-93_4ePMUU';
+export function parseInterviewVideo(value){
+ if(typeof value!=='string'||value.length>500)return null;
+ try{
+  const url=new URL(value.trim());
+  if(url.protocol!=='https:'||url.port||url.username||url.password)return null;
+  let id;
+  if(url.hostname==='youtu.be')id=/^\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+  if(['youtube.com','www.youtube.com','m.youtube.com'].includes(url.hostname)){
+   id=url.pathname==='/watch'?url.searchParams.get('v'):/^\/(?:shorts|live|embed)\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+  }
+  return typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id)?id:null;
+ }catch{return null;}
+}
+export const interviewVideoUrl=id=>'https://youtu.be/'+id;

@@ -135,6 +135,8 @@ body{background:#f2f4f5;color:#243747}.admin-top{background:#0a1b2a;color:#fff;p
 <section class="admin-page" data-admin-page="settings" hidden><details class="admin-box" id="interviewSettings"><summary>Интервью с Дедом Морозом</summary>
 <form id="interviewForm"><fieldset disabled style="border:0;padding:0;min-width:0;margin:0">
 <label><input type="checkbox" name="enabled"> Показывать интервью на главной</label>
+<label>Ссылка на YouTube<input name="videoUrl" type="url" inputmode="url" maxlength="500" required></label>
+<p>Вставьте ссылку на видео, доступное для встраивания. Новая ссылка заменит текущее видео после сохранения.</p>
 <label>Надпись над заголовком<input name="kicker" data-interview-input maxlength="65" required></label>
 <label>Заголовок<input name="title" data-interview-input maxlength="100" required></label>
 <label>Золотая часть заголовка (необязательно)<input name="accent" data-interview-input maxlength="100"></label>

@@ -22,3 +22,6 @@
 .interview-source{display:inline-block;color:#e9d1ad;text-underline-offset:3px}
 @media(max-width:760px){.interview-card{grid-template-columns:1fr;gap:16px}.interview-copy p{margin-bottom:8px}.interview-media{margin-top:1px}.interview-play-label{min-height:40px}}
 @supports not (aspect-ratio:16/9){.interview-frame{height:0;padding-top:56.25%}}
+
+.interview-play-generic{background:radial-gradient(ellipse at 50% 35%,#27526a,#122c41 55%,#0a1e2d);align-items:center}
+.interview-play img[hidden]{display:none}
