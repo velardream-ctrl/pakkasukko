@@ -742,6 +742,35 @@ giftForm.addEventListener('submit',async event=>{
  }catch(error){giftMessage.textContent=error.message;}
 });
 
+const interviewPanel=$('interviewSettings');
+const interviewForm=$('interviewForm');
+const interviewSave=interviewForm.querySelector('button');
+const interviewEnabled=interviewForm.elements.enabled;
+let interviewReady=false, interviewLoading=false;
+interviewPanel.addEventListener('toggle',async()=>{
+ if(!interviewPanel.open||interviewReady||interviewLoading)return;
+ interviewLoading=true;
+ status('interviewStatus','Загружаем настройку…');
+ try{
+  const result=await request('/api/admin/interview');
+  interviewEnabled.checked=result.enabled===true;
+  interviewReady=true;
+  interviewEnabled.disabled=interviewSave.disabled=false;
+  status('interviewStatus','');
+ }catch(error){status('interviewStatus',error.message,true);}
+ finally{interviewLoading=false;}
+});
+interviewForm.addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(!interviewReady||interviewSave.disabled)return;
+ interviewEnabled.disabled=interviewSave.disabled=true;
+ try{
+  const result=await request('/api/admin/interview','POST',{enabled:interviewEnabled.checked});
+  interviewEnabled.checked=result.enabled===true;
+  status('interviewStatus',result.enabled?'Интервью показано на главной.':'Интервью скрыто с главной.');
+ }catch(error){status('interviewStatus',error.message,true);}
+ finally{interviewEnabled.disabled=interviewSave.disabled=false;}
+});
 const workshopPanel=$('giftWorkshopSettings');
 const workshopForm=$('giftWorkshopForm');
 const workshopSave=workshopForm.querySelector('button');

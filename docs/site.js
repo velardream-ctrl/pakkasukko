@@ -246,10 +246,12 @@ export function renderPage(doc,model,fields,device,editing=false,fares=null,publ
   const hero=doc.getElementById('top');
   const firstSection=main?.querySelector(':scope > section');
   if(hero?.parentElement===main&&firstSection!==hero)firstSection.before(hero);
+  const interview=doc.getElementById('santa-interview'),about=doc.getElementById('about');
+  if(interview?.parentElement===main && about?.parentElement===main)about.after(interview);
   const reviews=doc.getElementById('reviews'), booking=doc.getElementById('booking');
   if(reviews?.parentElement===main&&booking?.parentElement===main)booking.before(reviews);
   for(const section of doc.querySelectorAll('main > section')){
-    if(section===reviews)continue; // Publication API owns reviews visibility.
+    if(section===reviews||section===interview)continue; // Publication API owns reviews visibility.
     section.hidden=model.hidden.includes(section.id)||(section.id==='giftWorkshop'&&section.dataset.workshopEnabled!=='true');
     section.querySelector('.section-media-frame')?.remove();
     section.querySelector('.section-media')?.remove();

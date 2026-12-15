@@ -1,3 +1,4 @@
+import {applyInterview} from './interview.js?v=1';
 import {requestReceipt} from './request-receipt.js';
 import {attachBookingValidation,submissionId} from './booking-validation.js?v=1';
 import {mountLocalBookingNotice} from './local-booking-notice.js?v=1';
@@ -6,7 +7,7 @@ import {deliveryConfig,deliveryLink} from './video-service.js';
 import {mountFares} from './fare-form.js?v=76-other-city-rail';
 import {holidayInfo,bookingPaymentMode,defaultFare} from './fares.js?v=75';
 import {fitTagline} from './tagline.js';
-import {applyGiftWorkshop,pageText,initial,bindPage,renderPage,deviceFor} from './site.js?v=78-city-display';
+import {applyGiftWorkshop,pageText,initial,bindPage,renderPage,deviceFor} from './site.js?v=79-interview';
 import {showBookingReceipt} from './booking-receipt.js?v=4';
 import {mountSpatialPhoto} from './spatial-gallery.js?v=8';
 const $=(s)=>document.querySelector(s);
@@ -27,6 +28,7 @@ async function activate(){
     if(!configResp.ok) return;
     const config=await configResp.json();
     applyGiftWorkshop(document,config.giftWorkshop);
+    applyInterview(document,config.interviewEnabled);
     for(const [id,key] of [['priceGift','giftPrice'],['priceHome','homePrice'],['priceEvent','eventPrice'],['bio','bio'],['travel','travel']]){
       if(config.content&&typeof config.content[key]==='string'&&config.content[key])document.getElementById(id).textContent=config.content[key];
     }

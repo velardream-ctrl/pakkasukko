@@ -62,6 +62,10 @@ async function giftWorkshopSettings(env){
  const saved=await setting(env,'gift_workshop');
  return saved?{...giftWorkshopDefaults,...JSON.parse(saved)}:giftWorkshopDefaults;
 }
+async function interviewVisible(env){
+ const saved=await setting(env,'homepage_interview');
+ return saved===''||saved==='1';
+}
 async function fareSettings(env){
  const saved=await setting(env,'travel_fare');
  return saved?JSON.parse(saved):defaultFare;
@@ -137,7 +141,7 @@ async function api(req,env,ctx,url){
  if(path==='/api/public-config'&&method==='GET'){
    const state=await bookingState(env);
    const site=await published(env),content=await getContent(env);
-   return reply({site,content,fares:await fareSettings(env),publicCities:await selectedPublicCities(env),services:prices(site,content),turnstileSiteKey:state.enabled?env.TURNSTILE_SITE_KEY:'',bookingsEnabled:state.enabled,distanceLookup:await distanceSettings(env),giftWorkshop:await giftWorkshopSettings(env)});
+   return reply({site,content,fares:await fareSettings(env),publicCities:await selectedPublicCities(env),services:prices(site,content),turnstileSiteKey:state.enabled?env.TURNSTILE_SITE_KEY:'',bookingsEnabled:state.enabled,distanceLookup:await distanceSettings(env),giftWorkshop:await giftWorkshopSettings(env),interviewEnabled:await interviewVisible(env)});
  }
  if(path==='/api/gift-code'&&method==='POST'){
   if(!env.DB)return fail('Проверка кода временно недоступна.',503);
@@ -355,6 +359,15 @@ async function api(req,env,ctx,url){
  if(path==='/api/admin/editor/intro-copy-2026'&&method==='POST')return reply(await applyIntroCopy(env.DB));
  if(path==='/api/admin/tariffs/doorstep-2026'&&method==='POST')return reply(await applyDoorstepTariffs(env.DB));
  if(path==='/api/admin/tariffs/competitive-2026'&&method==='POST')return reply(await applyCompetitiveTariffs(env.DB));
+ if(path==='/api/admin/interview'){
+  if(method==='GET')return reply({enabled:await interviewVisible(env)});
+  if(method!=='POST')return fail('Метод не поддерживается.',405);
+  if(req.headers.get('Origin')!==url.origin)return fail('Откройте настройки администратора на сайте.',403);
+  const body=await parse(req);
+  if(typeof body?.enabled!=='boolean')return fail('Укажите, показывать ли интервью.');
+  await setSetting(env,'homepage_interview',body.enabled?'1':'0');
+  return reply({enabled:body.enabled});
+ }
  if(path==='/api/admin/gift-workshop'){
   if(method==='GET')return reply(await giftWorkshopSettings(env));
   const body=await parse(req);
