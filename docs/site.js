@@ -52,7 +52,7 @@ export function applySectionCrop(doc,model,section,device,editing=false){
     img=frame.querySelector('.about-photo');
     if(!img){img=doc.createElement('img');img.className='about-photo';img.alt='Дед Мороз в красном костюме со светящимся посохом';frame.prepend(img);}
     const chosen=model.pictures?.about;
-    const src=chosen&&!chosen.video?mediaURL(chosen.id,editing):portrait;
+    const src=publicImageFor(doc,chosen&&!chosen.video?mediaURL(chosen.id,editing):portrait,editing);
     if(img.getAttribute('src')!==src)img.setAttribute('src',src);
   }else{
     img=doc.getElementById(section)?.querySelector('.section-media-frame > img');
@@ -132,6 +132,17 @@ export function applyRoutesShade(doc,model,device){
 export function deviceFor(width,height){
   if(width<=600 || (width<=940 && height<=520))return 'phone';
   return width<=1100 || (width<=1200 && height<=900)?'tablet':'desktop';
+}
+// The owner-approved public WebP photos also have JPEG copies for older Safari.
+const legacySectionPhotos={
+  '/api/media/829e5af3-18f6-4497-8b7b-78cde916c1c6':'./assets/legacy-intro.jpg',
+  '/api/media/faec17ff-7544-4aa5-9d84-02edfa22c414':'./assets/legacy-about.jpg',
+  '/api/media/477dbb8d-1de2-472a-af74-00071d715510':'./assets/legacy-routes.jpg',
+  './assets/pakkasukko-ded-moroz.webp':'./assets/pakkasukko-legacy-hero.jpg'
+};
+function publicImageFor(doc,src,editing){
+  return !editing&&doc.documentElement.classList.contains('pk-legacy')&&
+    Object.prototype.hasOwnProperty.call(legacySectionPhotos,src)?legacySectionPhotos[src]:src;
 }
 export function mediaURL(id,editing=false){
   if(id==='pakkasukko-gifts')return './assets/pakkasukko-gifts.webp';
@@ -263,7 +274,7 @@ export function renderPage(doc,model,fields,device,editing=false,fares=null,publ
       // The photo is displayed inside the existing .about-portrait frame.
     }else if(asset){
       const item=doc.createElement(asset.video?'video':'img');
-      item.className='section-media';item.src=mediaURL(asset.id,editing);item.title=asset.caption||'';item.alt=item.title;
+      item.className='section-media';const url=mediaURL(asset.id,editing);item.src=asset.video?url:publicImageFor(doc,url,editing);item.title=asset.caption||'';item.alt=item.title;
       if(asset.video){
         item.controls=true;
         if(section.id==='intro')section.querySelector('.intro-grid')?.append(item);

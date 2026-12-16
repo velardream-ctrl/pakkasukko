@@ -9,6 +9,12 @@
       }
     };
   }
+  if (!Object.hasOwn) {
+    Object.defineProperty(Object, 'hasOwn', {configurable:true,writable:true,value:function (value, key) {
+      if (value === null || value === undefined) throw new TypeError('Expected object');
+      return Object.prototype.hasOwnProperty.call(value, key);
+    }});
+  }
   if (!Object.fromEntries) {
     Object.fromEntries = function (entries) {
       var result = {};

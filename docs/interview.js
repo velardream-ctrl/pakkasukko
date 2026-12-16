@@ -20,7 +20,11 @@ export function applyInterview(doc,enabled,text,videoUrl){
   poster.dataset.videoId=id;
  }
  const cover=poster.querySelector('img');
- if(cover)cover.hidden=id!==defaultInterviewVideoId;
+ if(cover){
+  cover.hidden=id!==defaultInterviewVideoId;
+  if(doc.documentElement.classList.contains('pk-legacy')&&cover.getAttribute('src')!=='./assets/legacy-interview.jpg')
+   cover.setAttribute('src','./assets/legacy-interview.jpg');
+ }
  poster.classList.toggle('interview-play-generic',id!==defaultInterviewVideoId);
  if(poster.dataset.bound)return;
  poster.dataset.bound='true';

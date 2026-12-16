@@ -8,7 +8,7 @@
     document.documentElement.classList.add('pk-legacy');
     var stylesheet = document.createElement('link');
     stylesheet.rel = 'stylesheet';
-    stylesheet.href = './legacy-ipad.css?v=1';
+    stylesheet.href = './legacy-ipad.css?v=2';
     document.head.appendChild(stylesheet);
     script.src = loader.getAttribute('data-legacy');
   } else {
