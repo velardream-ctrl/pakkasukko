@@ -8,9 +8,11 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "db:local": "wrangler d1 execute pakkasukko-db --local --file=./schema.sql",
-    "db:remote": "wrangler d1 execute pakkasukko-db --remote --file=./schema.sql"
+    "db:remote": "wrangler d1 execute pakkasukko-db --remote --file=./schema.sql",
+    "build:legacy": "node scripts/build-legacy-browser.mjs"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "jsdom": "^26.1.0",
     "wrangler": "^4.0.0"
   },
