@@ -300,6 +300,7 @@ main > section:not(.intro) > .section-media-frame,
 .privacy #privacy-copy,.privacy .container>p:not(.section-kicker){white-space:pre-line;color:#b6c4ca;max-width:850px;font-size:clamp(14px,1.4vw,17px);line-height:1.7}.privacy-policy-link{display:inline-block;margin-top:22px;color:#e7c889;text-decoration:underline;text-underline-offset:4px}.privacy h2{overflow-wrap:anywhere}
 
 /* RUN-045 — hide legacy city badges without removing saved editor field keys. */
+#routes .tags{margin:24px 0}
 #routes .tags span[hidden]{display:none!important}
 
 /* Owner-only inline spatial tuning: leave the actual hero scene visible while editing. */
